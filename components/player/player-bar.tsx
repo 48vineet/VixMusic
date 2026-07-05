@@ -179,10 +179,14 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
   const toggleExpanded = usePlayerStore((state) => state.toggleExpanded);
   const likedIds = usePlayerStore((state) => state.likedIds);
   const toggleLike = usePlayerStore((state) => state.toggleLike);
+  const lyricsData = usePlayerStore((state) => state.lyricsData);
 
   if (!expanded || !currentTrack) return null;
 
   const liked = likedIds.has(currentTrack.videoId);
+
+  // Show the lyrics panel only when loading or when at least one result exists
+  const hasLyrics = (lyricsData?.loading ?? false) || (lyricsData?.results?.length ?? 0) > 0;
 
   return (
     <div className="fixed inset-0 z-30 overflow-hidden bg-[var(--color-background)]">
@@ -207,11 +211,20 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
         ↓ Close
       </button>
 
-      {/* Stage — asymmetric: slim artwork rail + dominant lyrics */}
-      <div className="relative flex h-full min-h-0 flex-col gap-10 px-6 pb-10 pt-20 md:flex-row md:items-center md:gap-16 md:px-14 md:pt-16 lg:px-20">
-
+      {/* Stage — centred when no lyrics, asymmetric when lyrics are present */}
+      <div
+        className={`relative flex h-full min-h-0 flex-col gap-10 px-6 pb-10 pt-20 md:flex-row md:items-center md:gap-16 md:px-14 md:pt-16 lg:px-20 ${
+          !hasLyrics ? "md:justify-center" : ""
+        }`}
+      >
         {/* Left rail — artwork + controls */}
-        <div className="mx-auto flex w-full max-w-sm shrink-0 flex-col justify-center gap-7 md:mx-0 md:w-[20rem]">
+        <div
+          className={`flex w-full shrink-0 flex-col justify-center gap-7 ${
+            hasLyrics
+              ? "mx-auto max-w-sm md:mx-0 md:w-[20rem]"
+              : "mx-auto max-w-sm md:mx-0 md:w-[22rem]"
+          }`}
+        >
           <div className="aspect-square overflow-hidden rounded-[1.75rem] bg-white/5 shadow-2xl shadow-black/60 ring-1 ring-white/10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -274,10 +287,12 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
           </div>
         </div>
 
-        {/* Right — lyrics dominate the stage */}
-        <div className="flex min-h-0 flex-1 flex-col md:h-full md:py-4">
-          <LyricsPanel currentTime={currentTime} audioDuration={duration} />
-        </div>
+        {/* Right — lyrics dominate the stage (hidden when no lyrics) */}
+        {hasLyrics && (
+          <div className="flex min-h-0 flex-1 flex-col md:h-full md:py-4">
+            <LyricsPanel currentTime={currentTime} audioDuration={duration} seek={seek} />
+          </div>
+        )}
       </div>
     </div>
   );

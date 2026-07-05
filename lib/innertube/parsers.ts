@@ -73,7 +73,7 @@ function parseAlbumFromRuns(runs: InnertubeRun[] = []): Album | undefined {
   };
 }
 
-function parseSongFromListItem(renderer: MusicResponsiveListItemRenderer): Song | null {
+export function parseSongFromListItemRenderer(renderer: MusicResponsiveListItemRenderer): Song | null {
   const columns = renderer.flexColumns ?? [];
   const title = getText(columns[0]?.musicResponsiveListItemFlexColumnRenderer?.text);
   const metadataText = columns[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
@@ -251,7 +251,7 @@ function processSections(
       const items = (shelf.contents ?? [])
         .map((item) => item.musicResponsiveListItemRenderer)
         .filter((item): item is MusicResponsiveListItemRenderer => Boolean(item))
-        .map(parseSongFromListItem)
+        .map(parseSongFromListItemRenderer)
         .filter((item): item is Song => Boolean(item));
 
       if (items.length) {
@@ -272,7 +272,7 @@ function processSections(
             return null;
           }
           if ("flexColumns" in item || "playlistItemData" in item) {
-            return parseSongFromListItem(item);
+            return parseSongFromListItemRenderer(item);
           }
           return parseCard(item);
         })
@@ -372,7 +372,7 @@ function processSections(
       const cardItems = (card.contents ?? [])
         .map((item) => item.musicResponsiveListItemRenderer)
         .filter((item): item is MusicResponsiveListItemRenderer => Boolean(item))
-        .map(parseSongFromListItem)
+        .map(parseSongFromListItemRenderer)
         .filter((item): item is Song => Boolean(item));
       if (cardItems.length) {
         songs.push(...cardItems);
@@ -390,7 +390,7 @@ function processSections(
 
           if (videoId) {
             // It's a song
-            const song = parseSongFromListItem(renderer);
+            const song = parseSongFromListItemRenderer(renderer);
             if (song) songs.push(song);
           } else if (browseId) {
             // It's a browse item (album/artist/playlist)
@@ -414,7 +414,7 @@ function processSections(
           const shelfItems = (item.musicShelfRenderer.contents ?? [])
             .map((si) => si.musicResponsiveListItemRenderer)
             .filter((si): si is MusicResponsiveListItemRenderer => Boolean(si))
-            .map(parseSongFromListItem)
+            .map(parseSongFromListItemRenderer)
             .filter((si): si is Song => Boolean(si));
           if (shelfItems.length) {
             songs.push(...shelfItems);
@@ -478,7 +478,7 @@ export function parseNextResponse(response: NextResponse) {
     .flatMap((content) => content.musicShelfRenderer?.contents ?? [])
     .map((item) => item.musicResponsiveListItemRenderer)
     .filter((item): item is MusicResponsiveListItemRenderer => Boolean(item))
-    .map(parseSongFromListItem)
+    .map(parseSongFromListItemRenderer)
     .filter((item): item is Song => Boolean(item));
 
   return songs;

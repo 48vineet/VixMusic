@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import {
   Home,
   Search,
@@ -46,26 +46,27 @@ function useCurrentUser() {
   const [user, setUser] = useState<UserInfo | null | undefined>(undefined);
   const pathname = usePathname();
 
-  useEffect(() => {
+  const refetch = useCallback(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((data: { user: UserInfo | null }) => setUser(data.user))
       .catch(() => setUser(null));
-  }, [pathname]);
+  }, []);
 
-  return user;
+  useEffect(() => { refetch(); }, [pathname, refetch]);
+
+  return { user, setUser };
 }
 
 /* ── Shared nav content (used by both desktop and mobile) ── */
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const user = useCurrentUser();
+  const { user, setUser } = useCurrentUser();
 
   async function handleLogout() {
+    setUser(null); // clear immediately — no waiting for network
     await fetch("/api/auth/logout", { method: "POST" });
-    router.refresh();
   }
 
   return (

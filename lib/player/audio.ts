@@ -19,106 +19,64 @@ export function resetLyricsForTrack(videoId: string) {
 }
 
 /**
- * Strip (From "Movie") / [From Movie] parentheticals that lyrics DBs won't match.
+ * Strip YouTube title noise that prevents lyrics database matching.
+ *
+ * Covers common Indian (Bollywood/Punjabi/etc.) and global patterns:
+ *   - (Official Music Video), (Official Video), (Official Audio), (Audio), (Lyric Video), (Lyrics)
+ *   - (From "Movie"), [From Movie], (OST), (Soundtrack)
+ *   - | T-Series, | Tips Music, | Zee Music, | Sony Music, etc.
+ *   - feat. / ft. / featuring suffixes in the title
+ *   - 4K, HD, HQ quality tags
+ *   - Extra whitespace
  */
 function cleanLyricsTitle(title: string): string {
-  return title.replace(/\s*[\(\[]\s*[Ff]rom\s+["']?[^)\]]*["']?\s*[\)\]]/g, "").trim() || title;
+  let clean = title;
+
+  // Strip pipe-separated label/channel suffixes: " | T-Series" etc.
+  clean = clean.replace(/\s*\|.*$/i, "");
+
+  // Strip common parenthesised/bracketed noise (case-insensitive)
+  clean = clean.replace(
+    /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video)?|audio|lyric(?:s)?\s*video|lyric(?:s)?|video|full\s*(?:video|song|audio)|music\s*video|hd|4k|hq|from\s+["']?[^)\]]*["']?|ost|soundtrack|feat(?:uring)?\.?[^)\]]*|ft\.?[^)\]]*)\s*[\)\]]/gi,
+    ""
+  );
+
+  // Strip trailing feat./ft. that wasn't inside brackets
+  clean = clean.replace(/\s+(?:feat(?:uring)?\.?|ft\.?)\s+.*/i, "");
+
+  // Strip trailing standalone bracketed content with just year or numbers: (2024), [2024]
+  clean = clean.replace(/\s*[\(\[]\s*\d{4}\s*[\)\]]/g, "");
+
+  clean = clean.trim();
+  return clean || title;
 }
 
 /**
- * Fetch from BetterLyrics directly from the browser (residential IP bypasses
- * the API-key requirement for cached songs and avoids server-side blocks).
- *
- * Only uses title+artist — BetterLyrics matches against Apple Music's catalogue
- * so it needs both to identify the right track. A title-only search would return
- * an arbitrary song with a matching name and no way to filter by duration.
+ * Strip label/channel names that are not actual performing artists.
+ * These commonly appear as the sole "artist" on Indian YouTube music.
  */
-async function fetchBetterLyrics(title: string, artist: string, duration: number): Promise<{ lyrics: string; provider: string } | null> {
-  if (!title || !artist) return null;
-  const params = new URLSearchParams({ s: title, a: artist, d: String(duration) });
-  try {
-    const r = await fetch(`https://lyrics-api.boidu.dev/getLyrics?${params}`, {
-      headers: { "User-Agent": "ArchiveTune/1.0" },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!r.ok) return null;
-    const data = await r.json();
-    const ttml: string = (data.ttml ?? data.lyrics ?? "").trim();
-    return ttml ? { lyrics: ttml, provider: "BetterLyrics" } : null;
-  } catch { return null; }
+const LABEL_CHANNEL_RE = /^(?:t[-\s]?series|zee\s*music\s*(?:company)?|tips\s*(?:official|music)?|sony\s*music\s*(?:india)?|saregama\s*music|eros\s*now\s*music|speed\s*records?|desi\s*music\s*factory|white\s*hill\s*music|shemaroo\s*music|gaane\s*sune\s*ansune|yrf\s*music|dharmatic\s*entertainment|universal\s*music\s*india|jio\s*music)$/i;
+
+function cleanArtistForLyrics(artist: string): string {
+  // Split multi-artist string and drop pure label names
+  const parts = artist
+    .split(/,\s*/)
+    .map((p) => p.trim())
+    .filter((p) => p && !LABEL_CHANNEL_RE.test(p));
+  return parts.join(", ");
 }
 
 /**
- * Fetch from LrcLib directly from the browser (server IP is Cloudflare-blocked 403).
- * Android app uses /api/search with track_name + artist_name (not /api/get).
+ * Fetch lyrics from all providers via the server-side /api/lyrics route.
  *
- * Duration-aware: among returned results, picks the one whose duration is
- * closest to our track (within 10s tolerance) to avoid getting a cover/remix
- * with the same title. Falls back to title-only if title+artist gives nothing.
- */
-async function fetchLrcLib(title: string, artist: string, duration: number): Promise<{ lyrics: string; provider: string } | null> {
-  const UA = "ArchiveTune v0.1.0 (https://archivetune.app)";
-  const hdrs = { "User-Agent": UA, "Lrclib-Client": UA };
-
-  interface LrcTrack {
-    duration?: number;
-    syncedLyrics?: string | null;
-    plainLyrics?: string | null;
-  }
-
-  const trySearch = async (params: URLSearchParams): Promise<string | null> => {
-    try {
-      const r = await fetch(`https://lrclib.net/api/search?${params}`, { headers: hdrs, signal: AbortSignal.timeout(8_000) });
-      if (!r.ok) return null;
-      const results: LrcTrack[] = await r.json();
-      if (!results.length) return null;
-
-      // If we have a duration, prefer the result whose duration is closest
-      // and within 10 seconds — avoids picking a cover with the same title.
-      let candidates = results.filter((t) => t.syncedLyrics || t.plainLyrics);
-      if (!candidates.length) return null;
-
-      if (duration > 0) {
-        const withDuration = candidates.filter((t) => typeof t.duration === "number");
-        if (withDuration.length) {
-          // Sort by absolute duration difference
-          withDuration.sort((a, b) => Math.abs((a.duration ?? 0) - duration) - Math.abs((b.duration ?? 0) - duration));
-          // Accept if closest is within 10s; otherwise fall through to first candidate
-          if (Math.abs((withDuration[0].duration ?? 0) - duration) <= 10) {
-            candidates = withDuration;
-          }
-        }
-      }
-
-      const best = candidates.find((t) => t.syncedLyrics) ?? candidates[0];
-      return best?.syncedLyrics ?? best?.plainLyrics ?? null;
-    } catch { return null; }
-  };
-
-  // 1. Title + artist (most accurate)
-  const withArtist = await trySearch(new URLSearchParams({ track_name: title, artist_name: artist }));
-  if (withArtist) return { lyrics: withArtist, provider: "LrcLib" };
-
-  // 2. Title only, but still duration-filtered (avoids wrong song)
-  if (duration > 0) {
-    const titleOnly = await trySearch(new URLSearchParams({ track_name: title }));
-    if (titleOnly) return { lyrics: titleOnly, provider: "LrcLib" };
-  }
-
-  return null;
-}
-
-/**
- * Fetch from all three providers and collect every result.
+ * All providers (BetterLyrics, LrcLib, KuGou) run in parallel server-side,
+ * which avoids:
+ *   - CORS blocks on direct browser calls to external lyrics APIs
+ *   - Browser stripping the User-Agent forbidden header
+ *   - Cloudflare 403s that only hit datacenter/server IPs for LrcLib
  *
- * Two-tier strategy (mirrors Android LyricsHelper priority):
- *   Tier 1 — fast, client-side: BetterLyrics + LrcLib (run in parallel)
- *   Tier 2 — slow, server-side: KuGou (runs independently in background)
- *
- * The loading spinner is cleared as soon as Tier 1 settles, so the user
- * sees lyrics (or "not found") quickly. KuGou keeps running in the
- * background; when it finishes it adds its pill to the provider picker
- * without re-triggering the spinner.
+ * The server returns every provider result found; the client registers
+ * them all in the store so the user can switch between provider pills.
  */
 function fetchLyricsForTrack(
   videoId: string,
@@ -133,55 +91,28 @@ function fetchLyricsForTrack(
   store.setLyricsLoading(videoId);
 
   const cleanTitle = cleanLyricsTitle(title);
-  console.log(`[Lyrics] Fetching for ${videoId} — "${cleanTitle}" by "${artist}" (${duration}s)`);
+  const cleanArtist = cleanArtistForLyrics(artist);
+  console.log(`[Lyrics] Fetching for ${videoId} — "${cleanTitle}" by "${cleanArtist}" (${duration}s)`);
 
-  // Track all three providers together so loading stays true until every one settles.
-  // This prevents "No lyrics found" from flashing before KuGou (the slowest) has replied.
-  let pending = 3;
-  function onProviderDone() {
-    pending--;
-    if (pending === 0) {
-      usePlayerStore.getState().setLyricsDone(videoId);
-    }
-  }
+  const params = new URLSearchParams({
+    title: cleanTitle,
+    artist: cleanArtist,
+    duration: String(duration),
+    videoId,
+  });
 
-  // ── Tier 1: BetterLyrics + LrcLib (client-side, fast) ───────────────────
-  fetchBetterLyrics(cleanTitle, artist, duration)
-    .then((result) => {
-      if (result) {
-        console.log(`[Lyrics] ${result.provider} returned for ${videoId}`);
-        usePlayerStore.getState().addLyricsResult(videoId, result);
-      }
-    })
-    .catch(() => {/* silent */})
-    .finally(onProviderDone);
-
-  fetchLrcLib(cleanTitle, artist, duration)
-    .then((result) => {
-      if (result) {
-        console.log(`[Lyrics] ${result.provider} returned for ${videoId}`);
-        usePlayerStore.getState().addLyricsResult(videoId, result);
-      }
-    })
-    .catch(() => {/* silent */})
-    .finally(onProviderDone);
-
-  // ── Tier 2: KuGou (server-side, may be slow) ────────────────────────────
-  // 20 s cap so it doesn't hang forever.
-  const kugouParams = new URLSearchParams({ title: cleanTitle, artist, duration: String(duration), videoId });
-  fetch(`/api/lyrics?${kugouParams}`, { signal: AbortSignal.timeout(20_000) })
+  fetch(`/api/lyrics?${params}`, { signal: AbortSignal.timeout(25_000) })
     .then((r) => r.json())
-    .then((data: { lyrics: string | null; provider: string | null }) => {
-      if (data.lyrics) {
-        console.log(`[Lyrics] KuGou returned for ${videoId}`);
-        usePlayerStore.getState().addLyricsResult(videoId, {
-          lyrics: data.lyrics,
-          provider: data.provider ?? "KuGou",
-        });
+    .then((data: { results?: Array<{ provider: string; lyrics: string }> }) => {
+      const results = data.results ?? [];
+      for (const result of results) {
+        usePlayerStore.getState().addLyricsResult(videoId, result);
       }
     })
     .catch(() => {/* silent */})
-    .finally(onProviderDone);
+    .finally(() => {
+      usePlayerStore.getState().setLyricsDone(videoId);
+    });
 }
 
 /**

@@ -41,6 +41,41 @@ function savePlaylists(playlists: LocalPlaylist[]) {
   localStorage.setItem("at_playlists", JSON.stringify(playlists));
 }
 
+/** Merge two song arrays — YT songs first, local fills gaps (deduped by videoId). */
+function mergeSongs(ytSongs: Song[], localSongs: Song[]): Song[] {
+  const seen = new Set(ytSongs.map((s) => s.videoId));
+  return [...ytSongs, ...localSongs.filter((s) => !seen.has(s.videoId))];
+}
+
+// ── YT library hook ───────────────────────────────────────────────────────────
+
+function useYTLibrary(type: "liked" | "history") {
+  const [songs, setSongs] = useState<Song[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/library/yt?type=${type}`);
+      const data: YTLibraryResponse = await res.json();
+      setLoggedIn(data.loggedIn);
+      setSongs(data.songs);
+    } catch {
+      setLoggedIn(false);
+      setSongs([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [type]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  return { songs, loading, loggedIn };
+}
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+
 function IconPlaylist() {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
@@ -57,25 +92,28 @@ function IconDelete() {
   );
 }
 
+// ── Component ─────────────────────────────────────────────────────────────────
+
 export default function LibraryPage() {
   const [tab, setTab] = useState<Tab>("liked");
-  const [history, setHistory] = useState<Song[]>([]);
+  const [localHistory, setLocalHistory] = useState<Song[]>([]);
   const [playlists, setPlaylists] = useState<LocalPlaylist[]>([]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
 
+  // Local liked songs — re-read whenever the store's likedIds Set changes
   const likedIds = usePlayerStore((s) => s.likedIds);
   const [localLiked, setLocalLiked] = useState<Song[]>([]);
   useEffect(() => { setLocalLiked(getStoredSongs("at_liked")); }, [likedIds]);
 
-  // YouTube Music liked songs + history (requires login)
+  // YouTube Music data
   const ytLiked = useYTLibrary("liked");
   const ytHistory = useYTLibrary("history");
 
-  // Merged lists: YT first, local fills gaps
+  // Merged: YT first, local fills gaps
   const likedSongs = mergeSongs(ytLiked.songs, localLiked);
   const historySongs = mergeSongs(ytHistory.songs, localHistory);
 
-  // Local history + playlists from localStorage
+  // Local history + playlists
   const refreshLocal = useCallback(() => {
     setLocalHistory(getStoredSongs("at_history"));
     setPlaylists(getStoredPlaylists());
@@ -89,12 +127,7 @@ export default function LibraryPage() {
       window.removeEventListener("focus", refreshLocal);
       window.removeEventListener("storage", refreshLocal);
     };
-  }, [refresh]);
-
-  const [likedList, setLikedList] = useState<Song[]>([]);
-  useEffect(() => {
-    setLikedList(getStoredSongs("at_liked"));
-  }, [likedIds]);
+  }, [refreshLocal]);
 
   const createPlaylist = () => {
     if (!newPlaylistName.trim()) return;
@@ -112,13 +145,13 @@ export default function LibraryPage() {
     setPlaylists(updated);
   };
 
-  const isLoadingLiked = ytLiked.loading;
-  const isLoadingHistory = ytHistory.loading;
-  const loggedIn = ytLiked.loggedIn; // same session for both
+  const isLoadingLiked    = ytLiked.loading;
+  const isLoadingHistory  = ytHistory.loading;
+  const loggedIn          = ytLiked.loggedIn;
 
   const tabs: { key: Tab; label: string }[] = [
-    { key: "liked", label: "Liked" },
-    { key: "history", label: "History" },
+    { key: "liked",     label: "Liked" },
+    { key: "history",   label: "History" },
     { key: "playlists", label: "Playlists" },
   ];
 
@@ -127,35 +160,46 @@ export default function LibraryPage() {
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-12 px-4 py-8">
-      {/* Header — clean, minimal, typographic */}
+      {/* Header */}
       <header className="flex flex-col gap-2">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Your Music</p>
         <h1 className="text-4xl font-semibold tracking-tight text-white">Library</h1>
+        {loggedIn === true && (
+          <p className="flex items-center gap-1.5 text-xs text-white/40">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-green-400" />
+            Synced with your YouTube Music account
+          </p>
+        )}
+        {loggedIn === false && (
+          <p className="text-xs text-white/40">
+            <Link href="/login" className="text-[var(--color-accent)] underline underline-offset-2">
+              Sign in with YouTube
+            </Link>{" "}to sync your liked songs and history
+          </p>
+        )}
       </header>
 
-      {/* Tabs — minimal ghost pills */}
+      {/* Tabs */}
       <div className="flex items-center gap-1">
         {tabs.map((t) => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className={`rounded-full px-5 py-2 text-sm font-medium transition-all ${tab === t.key
-                ? "bg-white/10 text-white"
-                : "text-white/40 hover:text-white/70"
-              }`}
+            className={`rounded-full px-5 py-2 text-sm font-medium transition-all ${
+              tab === t.key ? "bg-white/10 text-white" : "text-white/40 hover:text-white/70"
+            }`}
           >
             {t.label}
-            {t.key === "liked" && likedList.length > 0 && <span className="ml-2 opacity-40">{likedList.length}</span>}
-            {t.key === "history" && history.length > 0 && <span className="ml-2 opacity-40">{history.length}</span>}
+            {t.key === "liked"   && likedSongs.length > 0   && <span className="ml-2 opacity-40">{likedSongs.length}</span>}
+            {t.key === "history" && historySongs.length > 0 && <span className="ml-2 opacity-40">{historySongs.length}</span>}
           </button>
         ))}
       </div>
 
-      {/* Content Area */}
+      {/* Content */}
       <div className="min-h-[40vh]">
         {tab === "playlists" ? (
           <div className="flex flex-col gap-8">
-            {/* Create playlist input */}
             <div className="flex max-w-md gap-3">
               <input
                 value={newPlaylistName}
@@ -171,7 +215,6 @@ export default function LibraryPage() {
                 Create
               </button>
             </div>
-
             {playlists.length === 0 ? (
               <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
                 <p className="text-sm font-medium text-white/70">No playlists yet</p>
@@ -187,7 +230,7 @@ export default function LibraryPage() {
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/5 text-white/40 group-hover:bg-white/10 group-hover:text-white">
                       <IconPlaylist />
                     </div>
-                    <div className="flex-1 min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-white">{playlist.name}</p>
                       <p className="text-xs text-white/30">{playlist.songs.length} songs</p>
                     </div>
@@ -203,16 +246,34 @@ export default function LibraryPage() {
               </div>
             )}
           </div>
+        ) : currentLoading ? (
+          /* Skeleton */
+          <div className="flex flex-col gap-2">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 rounded-2xl border border-white/5 bg-white/5 p-3">
+                <div className="h-14 w-14 shrink-0 animate-pulse rounded-xl bg-white/10" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-48 animate-pulse rounded bg-white/10" />
+                  <div className="h-3 w-32 animate-pulse rounded bg-white/10" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : currentSongs.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
             <p className="text-sm font-medium text-white/70">
               {tab === "liked" ? "No liked songs" : "No history"}
             </p>
             <p className="text-sm text-white/40">
               {tab === "liked"
-                ? "Tap the heart on any track to save it here."
-                : "Songs you listen to will appear here automatically."}
+                ? (loggedIn ? "Like songs on YouTube Music to see them here." : "Tap the ♥ in the player, or sign in to sync from YouTube.")
+                : (loggedIn ? "Play music on YouTube Music to build your history." : "Songs you listen to will appear here automatically.")}
             </p>
+            {loggedIn === false && (
+              <Link href="/login" className="mt-2 rounded-full border border-white/15 px-5 py-2 text-sm text-white/60 hover:text-white">
+                Sign in with YouTube
+              </Link>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2">

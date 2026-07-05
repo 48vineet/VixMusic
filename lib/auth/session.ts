@@ -23,6 +23,8 @@ export interface YTSession {
   name: string;
   picture: string;
   email: string;
+  /** visitorData token needed for authenticated InnerTube requests */
+  visitorData?: string;
 }
 
 // ── Encryption helpers (Web Crypto — available in Node 18+ and Edge) ─────────

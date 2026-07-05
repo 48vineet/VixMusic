@@ -46,7 +46,7 @@ async function queryLyrics(
 
   try {
     const res = await fetch(`${LRCLIB_BASE_URL}/api/search?${params}`, {
-      headers: { "User-Agent": "ArchiveTune Web/0.1.0 (https://github.com/ArchiveTuneApp)" },
+      headers: { "User-Agent": "ArchiveTune/1.0 (https://archivetune.app)" },
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;

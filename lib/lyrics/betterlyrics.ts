@@ -38,22 +38,26 @@ export const BetterLyricsProvider: LyricsProvider = {
     duration: number,
     album?: string,
   ): Promise<string | null> {
-    if (!title || !artist) return null;
+    if (!title) return null;
 
     const params = new URLSearchParams({
       s: title.trim(),
-      a: artist.trim(),
       d: String(duration),
     });
+    if (artist?.trim()) params.set("a", artist.trim());
     if (album) params.set("al", album.trim());
 
     const url = `${API_BASE_URL}${GET_LYRICS_PATH}?${params}`;
 
+    const headers: Record<string, string> = {
+      "User-Agent": "ArchiveTune/1.0 (https://archivetune.app)",
+    };
+    const apiKey = process.env.BETTERLYRICS_API_KEY;
+    if (apiKey) headers["X-API-Key"] = apiKey;
+
     try {
       const res = await fetch(url, {
-        headers: {
-          "User-Agent": "ArchiveTune Web/0.1.0 (https://github.com/ArchiveTuneApp)",
-        },
+        headers,
         signal: AbortSignal.timeout(10_000),
       });
 

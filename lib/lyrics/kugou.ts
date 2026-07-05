@@ -168,9 +168,9 @@ async function resolveCandidates(
   const songs = await searchSongs(title, artist);
 
   if (songs.length > 0) {
-    // Sort by duration closeness; KuGou duration is in milliseconds
+    // KuGou API returns duration in seconds (not milliseconds)
     const sorted = songs
-      .map((s) => ({ s, diff: Math.abs(s.duration / 1000 - duration) }))
+      .map((s) => ({ s, diff: Math.abs(s.duration - duration) }))
       .sort((a, b) => a.diff - b.diff);
 
     // Only use the best match if it's within tolerance (avoids wrong-song hash)

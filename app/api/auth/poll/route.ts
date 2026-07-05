@@ -61,10 +61,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: "error", error: "No tokens returned" });
     }
 
-    // Fetch user info with the access token
-    const userRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
-      headers: { Authorization: `Bearer ${data.access_token}` },
-    });
+    // Fetch user info and a fresh visitorData in parallel
+    const [userRes, visitorRes] = await Promise.all([
+      fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+        headers: { Authorization: `Bearer ${data.access_token}` },
+      }),
+      // Get a visitorData tied to this account by doing an authenticated browse request
+      fetch("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${data.access_token}`,
+          "X-YouTube-Client-Name": "67",
+          "X-YouTube-Client-Version": "1.20260213.01.00",
+          "X-Goog-AuthUser": "0",
+          "Origin": "https://music.youtube.com",
+          "Referer": "https://music.youtube.com/",
+        },
+        body: JSON.stringify({
+          context: { client: { clientName: "WEB_REMIX", clientVersion: "1.20260213.01.00", gl: "US", hl: "en" } },
+          browseId: "FEmusic_home",
+        }),
+      }),
+    ]);
+
     if (!userRes.ok) {
       console.error(`[Auth/Poll] userinfo ${userRes.status}:`, await userRes.text());
     }
@@ -74,6 +94,16 @@ export async function POST(request: NextRequest) {
     }
     console.log(`[Auth/Poll] userinfo: name=${user.name} email=${user.email} picture=${user.picture ? "yes" : "no"}`);
 
+    // Extract visitorData from the browse response — it's in responseContext
+    let visitorData: string | undefined;
+    try {
+      const vd = await visitorRes.json() as { responseContext?: { visitorData?: string } };
+      visitorData = vd?.responseContext?.visitorData;
+      console.log(`[Auth/Poll] visitorData: ${visitorData ? "obtained" : "not found"}`);
+    } catch {
+      console.warn("[Auth/Poll] failed to extract visitorData");
+    }
+
     const session: YTSession = {
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
@@ -81,6 +111,7 @@ export async function POST(request: NextRequest) {
       name: user.name ?? "YouTube User",
       picture: user.picture ?? "",
       email: user.email ?? "",
+      visitorData,
     };
 
     await setSession(session);
