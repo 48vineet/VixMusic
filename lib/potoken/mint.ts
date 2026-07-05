@@ -2,8 +2,11 @@
  * PoToken Minter — In-process BotGuard token generation
  *
  * Ported from Brainicism/bgutil-ytdlp-pot-provider's session_manager.ts.
- * Uses JSDOM + bgutils-js to run YouTube's BotGuard VM and mint poTokens,
+ * Uses bgutils-js to run YouTube's BotGuard VM and mint poTokens,
  * all within the Next.js server process (no sidecar/Docker needed).
+ *
+ * jsdom has been replaced with a minimal inline DOM stub so this file has
+ * zero native/ESM-only dependencies and works in Vercel's Turbopack runtime.
  *
  * Usage:
  *   const minter = PoTokenMinter.getInstance();
@@ -19,8 +22,6 @@ import {
   buildURL,
   getHeaders,
 } from "bgutils-js";
-import { JSDOM } from "jsdom";
-import { Innertube } from "youtubei.js";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -180,22 +181,23 @@ export class PoTokenMinter {
     if (this.isReady && this.visitorData) return;
 
     if (!this.initPromise) {
-      this.initPromise = this.initialize();
+      this.initPromise = this.initialize().finally(() => {
+        // Always clear so the next call retries rather than re-awaiting a stale rejection
+        this.initPromise = null;
+      });
     }
     await this.initPromise;
-    this.initPromise = null;
   }
 
   private async initialize(): Promise<void> {
     this.initializeDom();
 
-    // Get visitorData via youtubei.js
+    // Get visitorData via a plain YouTube browse request — no youtubei.js dependency
+    // (youtubei.js itself needs DOM globals that may not be available on the server)
     if (!this.visitorData) {
-      const innertube = await Innertube.create({ retrieve_player: false });
-      this.visitorData = innertube.session.context.client.visitorData ?? null;
-      if (!this.visitorData) {
-        throw new Error("Failed to obtain visitorData from YouTube");
-      }
+      const vd = await this.fetchVisitorData();
+      if (!vd) throw new Error("Failed to obtain visitorData from YouTube");
+      this.visitorData = vd;
     }
 
     // Create the minter (fetches BG challenge, executes VM, gets integrity token)
@@ -204,27 +206,114 @@ export class PoTokenMinter {
     }
   }
 
+  private async fetchVisitorData(): Promise<string | null> {
+    try {
+      const res = await fetch("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" },
+        body: JSON.stringify({
+          context: { client: { clientName: "WEB_REMIX", clientVersion: "1.20260213.01.00", gl: "US", hl: "en" } },
+          browseId: "FEmusic_home",
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = await res.json();
+      return (data?.responseContext?.visitorData as string | undefined) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private initializeDom(): void {
     if (PoTokenMinter.domInitialized) return;
 
-    const dom = new JSDOM(
-      '<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>',
-      {
-        url: "https://www.youtube.com/",
-        referrer: "https://www.youtube.com/",
-      } as ConstructorParameters<typeof JSDOM>[1],
-    );
+    // Minimal DOM stub — bgutils-js only needs window/document/location/navigator
+    // globals to exist so YouTube's BotGuard interpreter script can run.
+    // We do NOT need a real HTML parser, CSS engine, or layout system.
+    // This replaces jsdom which has ESM-only transitive deps that break Turbopack.
+    const locationStub = {
+      href: "https://www.youtube.com/",
+      origin: "https://www.youtube.com",
+      protocol: "https:",
+      host: "www.youtube.com",
+      hostname: "www.youtube.com",
+      pathname: "/",
+      search: "",
+      hash: "",
+      port: "",
+      assign: () => {},
+      replace: () => {},
+      reload: () => {},
+      toString: () => "https://www.youtube.com/",
+    };
 
-    Object.assign(globalThis, {
-      window: dom.window,
-      document: dom.window.document,
-      location: dom.window.location,
-      origin: dom.window.origin,
-    });
+    const documentStub = {
+      createElement: (tag: string) => ({
+        tagName: tag.toUpperCase(),
+        style: {},
+        setAttribute: () => {},
+        getAttribute: () => null,
+        appendChild: () => {},
+        removeChild: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+      createTextNode: (text: string) => ({ nodeValue: text }),
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      cookie: "",
+      referrer: "https://www.youtube.com/",
+      title: "",
+      body: { appendChild: () => {}, removeChild: () => {} },
+      head: { appendChild: () => {}, removeChild: () => {} },
+    };
 
+    const windowStub = {
+      location: locationStub,
+      document: documentStub,
+      navigator: { userAgent: "Mozilla/5.0", language: "en-US", languages: ["en-US"] },
+      origin: "https://www.youtube.com",
+      self: undefined as unknown,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      fetch: globalThis.fetch,
+      Promise,
+      Math,
+      JSON,
+      crypto: globalThis.crypto,
+      performance: globalThis.performance,
+      Object,
+      Array,
+      Function,
+      atob: globalThis.atob ?? ((s: string) => Buffer.from(s, "base64").toString("binary")),
+      btoa: globalThis.btoa ?? ((s: string) => Buffer.from(s, "binary").toString("base64")),
+    };
+    windowStub.self = windowStub;
+
+    if (!Reflect.has(globalThis, "window")) {
+      Object.defineProperty(globalThis, "window", { value: windowStub, writable: true, configurable: true });
+    }
+    if (!Reflect.has(globalThis, "document")) {
+      Object.defineProperty(globalThis, "document", { value: documentStub, writable: true, configurable: true });
+    }
+    if (!Reflect.has(globalThis, "location")) {
+      Object.defineProperty(globalThis, "location", { value: locationStub, writable: true, configurable: true });
+    }
+    if (!Reflect.has(globalThis, "origin")) {
+      Object.defineProperty(globalThis, "origin", { value: "https://www.youtube.com", writable: true, configurable: true });
+    }
     if (!Reflect.has(globalThis, "navigator")) {
       Object.defineProperty(globalThis, "navigator", {
-        value: dom.window.navigator,
+        value: { userAgent: "Mozilla/5.0", language: "en-US", languages: ["en-US"] },
+        writable: true,
+        configurable: true,
       });
     }
 

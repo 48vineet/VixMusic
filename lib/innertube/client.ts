@@ -8,7 +8,6 @@ import {
   INNERTUBE_ENDPOINTS,
   YOUTUBEI_BASE_URL,
 } from "@/lib/innertube/constants";
-import { PoTokenMinter } from "@/lib/potoken";
 import { getAccessToken } from "@/lib/auth/session";
 import type {
   BrowseResponse,
@@ -230,7 +229,7 @@ export class InnerTube {
   }
 }
 
-// ── visitorData cache (shared with player route's getVisitorData) ─────────────
+// ── visitorData cache ────────────────────────────────────────────────────────
 
 let _cachedVisitorData: string | null = null;
 let _visitorDataExpiresAt = 0;
@@ -241,35 +240,32 @@ async function getFreshVisitorData(): Promise<string> {
     return _cachedVisitorData;
   }
 
-  // Prefer visitorData from the PoTokenMinter — it already manages a fresh one
-  const minter = PoTokenMinter.getInstance();
-  const session = await minter.getSessionToken();
-  if (session?.visitorData) {
-    _cachedVisitorData = session.visitorData;
-    _visitorDataExpiresAt = Date.now() + VISITOR_DATA_TTL_MS;
-    return _cachedVisitorData;
-  }
-
-  // Fallback: obtain visitorData via a minimal browse request
-  const response = await fetch(
-    "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        context: {
-          client: { clientName: "WEB_REMIX", clientVersion: "1.20260213.01.00", gl: "US", hl: "en" },
-        },
-        browseId: "FEmusic_home",
-      }),
-    },
-  );
-  const data = await response.json();
-  const vd = data?.responseContext?.visitorData as string | undefined;
-  if (vd) {
-    _cachedVisitorData = vd;
-    _visitorDataExpiresAt = Date.now() + VISITOR_DATA_TTL_MS;
-    return vd;
+  // Fetch visitorData from YouTube's browse endpoint directly.
+  // visitorData is just a session identifier — it does not need the PoToken minter.
+  try {
+    const response = await fetch(
+      "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          context: {
+            client: { clientName: "WEB_REMIX", clientVersion: "1.20260213.01.00", gl: "US", hl: "en" },
+          },
+          browseId: "FEmusic_home",
+        }),
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    const data = await response.json();
+    const vd = data?.responseContext?.visitorData as string | undefined;
+    if (vd) {
+      _cachedVisitorData = vd;
+      _visitorDataExpiresAt = Date.now() + VISITOR_DATA_TTL_MS;
+      return vd;
+    }
+  } catch {
+    // Network error — fall through to the compile-time default below
   }
 
   // Last resort: use the compile-time default (better than nothing)
