@@ -38,6 +38,18 @@ function IconPause() {
   );
 }
 
+function IconHeart({ filled }: { filled: boolean }) {
+  return filled ? (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+      <path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z" />
+    </svg>
+  );
+}
+
 function IconQueue() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -129,6 +141,8 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
   const next = usePlayerStore((state) => state.next);
   const previous = usePlayerStore((state) => state.previous);
   const toggleExpanded = usePlayerStore((state) => state.toggleExpanded);
+  const likedIds = usePlayerStore((state) => state.likedIds);
+  const toggleLike = usePlayerStore((state) => state.toggleLike);
 
   if (!expanded || !currentTrack) return null;
 
@@ -179,7 +193,19 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
           </div>
 
           {/* Controls */}
-          <div className="flex items-center justify-center gap-6">
+          <div className="flex items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => currentTrack && toggleLike(currentTrack)}
+              className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+                currentTrack && likedIds.has(currentTrack.videoId)
+                  ? "text-red-400 hover:text-red-300"
+                  : "bg-white/10 text-white/60 hover:bg-white/20 hover:text-white"
+              }`}
+              aria-label="Like"
+            >
+              <IconHeart filled={!!(currentTrack && likedIds.has(currentTrack.videoId))} />
+            </button>
             <button
               type="button"
               onClick={previous}
@@ -230,6 +256,8 @@ export function PlayerBar() {
   const setVolume = usePlayerStore((state) => state.setVolume);
   const toggleQueue = usePlayerStore((state) => state.toggleQueue);
   const toggleExpanded = usePlayerStore((state) => state.toggleExpanded);
+  const likedIds = usePlayerStore((state) => state.likedIds);
+  const toggleLike = usePlayerStore((state) => state.toggleLike);
 
   // Single call to useAudioPlayer — shared singleton Audio element underneath
   const { currentTime, duration, error, seek } = useAudioPlayer();
@@ -243,29 +271,43 @@ export function PlayerBar() {
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-black/90 px-4 py-3 backdrop-blur md:px-6">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 md:flex-row md:items-center md:gap-0">
 
-          {/* Track info */}
-          <button
-            type="button"
-            onClick={toggleExpanded}
-            className="flex min-w-0 flex-1 items-center gap-3 text-left"
-          >
-            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white/5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={currentTrack ? getPlayerBarThumbnail(currentTrack) : "https://placehold.co/96x96/1a1a1a/ffffff?text=%E2%99%AA"}
-                alt={currentTrack?.title ?? "No track"}
-                className="h-full w-full object-cover"
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate font-medium text-white">{currentTrack?.title ?? "Nothing playing"}</p>
-              <p className="truncate text-sm text-white/60">
-                {error
-                  ? <span className="text-red-400">{error}</span>
-                  : (currentTrack?.artists.map((a) => a.name).join(", ") ?? "Pick something from the feed")}
-              </p>
-            </div>
-          </button>
+          {/* Track info + like */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white/5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={currentTrack ? getPlayerBarThumbnail(currentTrack) : "https://placehold.co/96x96/1a1a1a/ffffff?text=%E2%99%AA"}
+                  alt={currentTrack?.title ?? "No track"}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-medium text-white">{currentTrack?.title ?? "Nothing playing"}</p>
+                <p className="truncate text-sm text-white/60">
+                  {error
+                    ? <span className="text-red-400">{error}</span>
+                    : (currentTrack?.artists.map((a) => a.name).join(", ") ?? "Pick something from the feed")}
+                </p>
+              </div>
+            </button>
+            {currentTrack && (
+              <button
+                type="button"
+                onClick={() => toggleLike(currentTrack)}
+                aria-label="Like"
+                className={`shrink-0 transition-colors ${
+                  likedIds.has(currentTrack.videoId) ? "text-red-400" : "text-white/30 hover:text-white/70"
+                }`}
+              >
+                <IconHeart filled={likedIds.has(currentTrack.videoId)} />
+              </button>
+            )}
+          </div>
 
           {/* Seek + transport */}
           <div className="flex flex-1 flex-col items-center gap-1">

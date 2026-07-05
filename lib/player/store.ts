@@ -4,6 +4,26 @@ import { create } from "zustand";
 
 import type { Song } from "@/lib/models/types";
 
+// ── localStorage helpers (inline to avoid circular import with lib/storage) ──
+
+function _getLikedIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const arr = JSON.parse(localStorage.getItem("at_liked") ?? "[]") as Array<{ videoId: string }>;
+    return new Set(arr.map((s) => s.videoId));
+  } catch { return new Set(); }
+}
+
+function _saveLiked(song: Song, liked: boolean): Set<string> {
+  try {
+    const arr = JSON.parse(localStorage.getItem("at_liked") ?? "[]") as Song[];
+    const filtered = arr.filter((s) => s.videoId !== song.videoId);
+    const next = liked ? [song, ...filtered] : filtered;
+    localStorage.setItem("at_liked", JSON.stringify(next));
+    return new Set(next.map((s) => s.videoId));
+  } catch { return new Set(); }
+}
+
 /** A single provider's result. */
 export interface LyricsResult {
   provider: string;
@@ -48,6 +68,9 @@ interface PlayerState {
   toggleQueue: () => void;
   toggleExpanded: () => void;
   addToQueue: (track: Song) => void;
+  /** Liked video IDs in this session (mirrors localStorage at_liked) */
+  likedIds: Set<string>;
+  toggleLike: (song: Song) => void;
   /** Merge richer metadata from the player response into the current track. */
   enrichCurrentTrack: (song: Partial<Song>) => void;
   /** Set lyrics loading state for a videoId (clears previous results). */
@@ -72,6 +95,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   queueOpen: false,
   expanded: false,
   lyricsData: null,
+  likedIds: _getLikedIds(),
   setQueue: (queue, startIndex = 0) =>
     set({
       queue,
@@ -160,6 +184,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   toggleQueue: () => set((state) => ({ queueOpen: !state.queueOpen })),
   toggleExpanded: () => set((state) => ({ expanded: !state.expanded })),
   addToQueue: (track) => set((state) => ({ queue: [...state.queue, track] })),
+  toggleLike: (song) =>
+    set((state) => {
+      const isLiked = state.likedIds.has(song.videoId);
+      const likedIds = _saveLiked(song, !isLiked);
+      return { likedIds };
+    }),
   enrichCurrentTrack: (song) =>
     set((state) => {
       if (!state.currentTrack || state.currentTrack.videoId !== song.videoId) {

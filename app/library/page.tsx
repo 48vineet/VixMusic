@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { SongCard } from "@/components/cards/song-card";
+import { usePlayerStore } from "@/lib/player/store";
 import type { Song } from "@/lib/models/types";
 
 type Tab = "liked" | "history" | "playlists";
@@ -37,23 +38,37 @@ function savePlaylists(playlists: LocalPlaylist[]) {
 
 export default function LibraryPage() {
   const [tab, setTab] = useState<Tab>("liked");
-  const [likedSongs, setLikedSongs] = useState<Song[]>(() => getStoredSongs("at_liked"));
-  const [history, setHistory] = useState<Song[]>(() => getStoredSongs("at_history"));
-  const [playlists, setPlaylists] = useState<LocalPlaylist[]>(getStoredPlaylists);
+  // History and playlists come from localStorage
+  const [history, setHistory] = useState<Song[]>([]);
+  const [playlists, setPlaylists] = useState<LocalPlaylist[]>([]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
 
+  // Liked songs come from the player store so they update instantly when the
+  // heart button in the player bar is tapped — no need to re-read localStorage.
+  const likedIds = usePlayerStore((s) => s.likedIds);
+
   const refresh = useCallback(() => {
-    setLikedSongs(getStoredSongs("at_liked"));
     setHistory(getStoredSongs("at_history"));
     setPlaylists(getStoredPlaylists());
   }, []);
 
+  // Initial load + re-read when the window regains focus (handles same-tab updates)
   useEffect(() => {
-    // Listen for storage events from other tabs
-    const handler = () => refresh();
-    window.addEventListener("storage", handler);
-    return () => window.removeEventListener("storage", handler);
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", refresh);
+    };
   }, [refresh]);
+
+  // Re-read liked songs from localStorage whenever likedIds changes in the store
+  // (the store keeps the Set in sync, but the array lives in localStorage)
+  const [likedList, setLikedList] = useState<Song[]>([]);
+  useEffect(() => {
+    setLikedList(getStoredSongs("at_liked"));
+  }, [likedIds]);
 
   const createPlaylist = () => {
     if (!newPlaylistName.trim()) return;
@@ -73,12 +88,12 @@ export default function LibraryPage() {
   };
 
   const tabs: { key: Tab; label: string }[] = [
-    { key: "liked", label: "Liked Songs" },
-    { key: "history", label: "History" },
+    { key: "liked", label: `Liked Songs${likedList.length ? ` (${likedList.length})` : ""}` },
+    { key: "history", label: `History${history.length ? ` (${history.length})` : ""}` },
     { key: "playlists", label: "Playlists" },
   ];
 
-  const currentSongs = tab === "liked" ? likedSongs : tab === "history" ? history : [];
+  const currentSongs = tab === "liked" ? likedList : tab === "history" ? history : [];
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
@@ -158,7 +173,7 @@ export default function LibraryPage() {
         </div>
       ) : currentSongs.length === 0 ? (
         <p className="py-10 text-center text-white/50">
-          {tab === "liked" && "No liked songs yet. Tap the heart on songs you love!"}
+          {tab === "liked" && "No liked songs yet. Tap the ♥ in the player!"}
           {tab === "history" && "No listening history yet. Play something!"}
         </p>
       ) : (
