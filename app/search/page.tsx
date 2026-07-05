@@ -19,11 +19,19 @@ async function getSearchResults(query: string) {
   return (await response.json()) as SearchResult;
 }
 
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-white/40">
+      {children}
+    </h2>
+  );
+}
+
 function GridSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-4">
-      <h2 className="text-xl font-semibold text-white">{title}</h2>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{children}</div>
+    <section className="space-y-5">
+      <SectionLabel>{title}</SectionLabel>
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">{children}</div>
     </section>
   );
 }
@@ -36,43 +44,86 @@ export default async function SearchPage({
   const { q = "" } = await searchParams;
   const results = q ? await getSearchResults(q) : null;
 
+  const hasResults =
+    !!results &&
+    (results.songs.length > 0 ||
+      results.albums.length > 0 ||
+      results.artists.length > 0 ||
+      results.playlists.length > 0);
+
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-8">
-      <section className="rounded-[2rem] bg-[var(--color-surface)] p-6">
-        <p className="text-sm text-white/50">Search</p>
-        <h1 className="mt-2 text-3xl font-semibold text-white">{q ? `Results for “${q}”` : "Find your next track"}</h1>
-      </section>
-      {results ? (
-        <>
+    <div className="mx-auto flex max-w-7xl flex-col gap-12 px-1 py-2">
+      {/* Header — typographic, no heavy box */}
+      <header className="flex flex-col gap-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Search</p>
+        <h1 className="text-4xl font-semibold tracking-tight text-white">
+          {q ? (
+            <>
+              Results for <span className="text-white/60">“{q}”</span>
+            </>
+          ) : (
+            "Find your next track"
+          )}
+        </h1>
+      </header>
+
+      {/* No query yet */}
+      {!q && (
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
+          <p className="text-sm font-medium text-white/70">Search YouTube Music</p>
+          <p className="text-sm text-white/40">
+            Enter a song, album, artist, or playlist to get started.
+          </p>
+        </div>
+      )}
+
+      {/* Query with no results */}
+      {q && !hasResults && (
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
+          <p className="text-sm font-medium text-white/70">No matches found</p>
+          <p className="text-sm text-white/40">
+            Try a different spelling or a broader search term.
+          </p>
+        </div>
+      )}
+
+      {/* Results */}
+      {hasResults && results && (
+        <div className="flex flex-col gap-12">
           {results.songs.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-xl font-semibold text-white">Songs</h2>
-              <div className="space-y-3">
+            <section className="space-y-4">
+              <SectionLabel>Songs</SectionLabel>
+              <div className="space-y-2">
                 {results.songs.map((song: Song) => (
                   <SongCard key={song.videoId} song={song} queue={results.songs} />
                 ))}
               </div>
             </section>
           )}
+
           {results.albums.length > 0 && (
             <GridSection title="Albums">
-              {results.albums.map((album: Album) => <AlbumCard key={album.id} album={album} />)}
+              {results.albums.map((album: Album) => (
+                <AlbumCard key={album.id} album={album} />
+              ))}
             </GridSection>
           )}
+
           {results.artists.length > 0 && (
             <GridSection title="Artists">
-              {results.artists.map((artist: Artist) => <ArtistCard key={artist.id ?? artist.name} artist={artist} />)}
+              {results.artists.map((artist: Artist) => (
+                <ArtistCard key={artist.id ?? artist.name} artist={artist} />
+              ))}
             </GridSection>
           )}
+
           {results.playlists.length > 0 && (
             <GridSection title="Playlists">
-              {results.playlists.map((playlist: Playlist) => <PlaylistCard key={playlist.id} playlist={playlist} />)}
+              {results.playlists.map((playlist: Playlist) => (
+                <PlaylistCard key={playlist.id} playlist={playlist} />
+              ))}
             </GridSection>
           )}
-        </>
-      ) : (
-        <div className="rounded-[2rem] border border-white/10 bg-white/5 p-6 text-white/60">
-          Enter a search term to query YouTube Music.
         </div>
       )}
     </div>

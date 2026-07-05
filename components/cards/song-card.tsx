@@ -16,15 +16,15 @@ function Artwork({ src, alt, tileColor }: { src?: string; alt: string; tileColor
   if (!src && tileColor) {
     return (
       <div
-        className="aspect-square w-full overflow-hidden rounded-2xl"
+        className="aspect-square w-full overflow-hidden rounded-xl"
         style={{
-          background: `linear-gradient(135deg, ${hexToRgba(tileColor, 0.85)} 0%, ${hexToRgba(tileColor, 0.45)} 100%)`,
+          background: `linear-gradient(135deg, ${hexToRgba(tileColor, 0.7)} 0%, ${hexToRgba(tileColor, 0.3)} 100%)`,
         }}
       />
     );
   }
   return (
-    <div className="aspect-square w-full overflow-hidden rounded-2xl bg-white/5">
+    <div className="aspect-square w-full overflow-hidden rounded-xl bg-white/[0.03]">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src ?? "https://placehold.co/400x400/1a1a1a/ffffff?text=ArchiveTune"} alt={alt} className="h-full w-full object-cover" />
     </div>
@@ -38,28 +38,28 @@ export function SongCard({ song, queue }: { song: Song; queue?: Song[] }) {
     <button
       type="button"
       onClick={() => playTrack(song, queue)}
-      className="flex w-full items-center gap-4 rounded-2xl border border-white/5 bg-white/5 p-3 text-left hover:bg-white/10"
+      className="group flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors duration-150 hover:bg-white/[0.04]"
     >
-      <div className="h-14 w-14 overflow-hidden rounded-xl bg-white/5">
+      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/[0.03]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={song.thumbnailUrl || `https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg`} alt={song.title} className="h-full w-full object-cover" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-white">{song.title}</p>
-        <p className="truncate text-sm text-white/60">{song.artists.map((artist) => artist.name).join(", ") || "Unknown artist"}</p>
+        <p className="truncate text-[13px] font-medium text-white/90">{song.title}</p>
+        <p className="truncate text-[12px] text-white/40">{song.artists.map((artist) => artist.name).join(", ") || "Unknown artist"}</p>
       </div>
-      <span className="text-xs text-white/50">{song.duration ?? "--:--"}</span>
+      <span className="text-[11px] text-white/25">{song.duration ?? ""}</span>
     </button>
   );
 }
 
 export function AlbumCard({ album }: { album: Album }) {
   return (
-    <Link href={`/album/${album.id}`} className="block space-y-3 rounded-3xl bg-white/5 p-3 hover:bg-white/10">
+    <Link href={`/album/${album.id}`} className="group block space-y-2.5 rounded-xl p-2.5 transition-colors duration-150 hover:bg-white/[0.04]">
       <Artwork src={album.thumbnailUrl} alt={album.title} />
-      <div>
-        <p className="truncate font-medium text-white">{album.title}</p>
-        <p className="text-sm text-white/60">Album</p>
+      <div className="px-0.5">
+        <p className="truncate text-[13px] font-medium text-white/90">{album.title}</p>
+        <p className="text-[12px] text-white/30">Album</p>
       </div>
     </Link>
   );
@@ -67,11 +67,11 @@ export function AlbumCard({ album }: { album: Album }) {
 
 export function ArtistCard({ artist }: { artist: Artist }) {
   return (
-    <Link href={`/artist/${artist.id ?? artist.name}`} className="block space-y-3 rounded-3xl bg-white/5 p-3 hover:bg-white/10">
+    <Link href={`/artist/${artist.id ?? artist.name}`} className="group block space-y-2.5 rounded-xl p-2.5 transition-colors duration-150 hover:bg-white/[0.04]">
       <Artwork src={artist.thumbnailUrl} alt={artist.name} />
-      <div>
-        <p className="truncate font-medium text-white">{artist.name}</p>
-        <p className="text-sm text-white/60">Artist</p>
+      <div className="px-0.5">
+        <p className="truncate text-[13px] font-medium text-white/90">{artist.name}</p>
+        <p className="text-[12px] text-white/30">Artist</p>
       </div>
     </Link>
   );
@@ -83,11 +83,11 @@ export function PlaylistCard({ playlist }: { playlist: Playlist }) {
     : `/playlist/${playlist.id}`;
 
   return (
-    <Link href={href} className="block space-y-3 rounded-3xl bg-white/5 p-3 hover:bg-white/10">
+    <Link href={href} className="group block space-y-2.5 rounded-xl p-2.5 transition-colors duration-150 hover:bg-white/[0.04]">
       <Artwork src={playlist.thumbnailUrl} alt={playlist.title} tileColor={playlist.tileColor} />
-      <div>
-        <p className="truncate font-medium text-white">{playlist.title}</p>
-        <p className="truncate text-sm text-white/60">{playlist.subtitle ?? "Playlist"}</p>
+      <div className="px-0.5">
+        <p className="truncate text-[13px] font-medium text-white/90">{playlist.title}</p>
+        <p className="truncate text-[12px] text-white/30">{playlist.subtitle ?? "Playlist"}</p>
       </div>
     </Link>
   );

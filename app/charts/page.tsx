@@ -15,6 +15,28 @@ async function getChartsPage() {
   return response.json();
 }
 
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-white/40">
+      {children}
+    </h2>
+  );
+}
+
+// Horizontal scrolling row — Enlarged fixed-width cards, hidden scrollbar, scroll-snap.
+function Row({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="-mx-1 flex snap-x snap-mandatory gap-6 overflow-x-auto px-1 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {children}
+    </div>
+  );
+}
+
+function RowItem({ children }: { children: React.ReactNode }) {
+  // Increased width from w-44 to w-60 for a much more prominent look
+  return <div className="w-52 shrink-0 snap-start sm:w-60">{children}</div>;
+}
+
 function SectionGrid({ section }: { section: HomeSection }) {
   const songs = section.items.filter((item): item is Song => "videoId" in item);
   const albums = section.items.filter((item): item is Album => !("videoId" in item) && !("name" in item) && "id" in item && item.id.startsWith("MPRE"));
@@ -22,35 +44,53 @@ function SectionGrid({ section }: { section: HomeSection }) {
   const playlists = section.items.filter((item): item is Playlist => !("videoId" in item) && !("name" in item) && "id" in item && !item.id.startsWith("MPRE"));
 
   return (
-    <section className="space-y-4">
-      <h2 className="text-xl font-semibold text-white">{section.title}</h2>
+    <section className="space-y-6">
+      <SectionLabel>{section.title}</SectionLabel>
+
+      {/* Ranked song list — large bold numbers for chart context */}
       {songs.length > 0 && (
-        <div className="space-y-2">
-          {songs.slice(0, 20).map((song) => (
-            <SongCard key={song.videoId} song={song} queue={songs} />
+        <div className="space-y-3">
+          {songs.slice(0, 20).map((song, i) => (
+            <div key={song.videoId} className="flex items-center gap-5">
+              <span className="w-8 shrink-0 text-right text-base font-bold tabular-nums text-white/20">
+                {i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <SongCard song={song} queue={songs} />
+              </div>
+            </div>
           ))}
         </div>
       )}
+
       {albums.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <Row>
           {albums.map((album) => (
-            <AlbumCard key={album.id} album={album} />
+            <RowItem key={album.id}>
+              <AlbumCard album={album} />
+            </RowItem>
           ))}
-        </div>
+        </Row>
       )}
+
       {artists.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <Row>
           {artists.map((artist) => (
-            <ArtistCard key={artist.id ?? artist.name} artist={artist} />
+            <RowItem key={artist.id ?? artist.name}>
+              <ArtistCard artist={artist} />
+            </RowItem>
           ))}
-        </div>
+        </Row>
       )}
+
       {playlists.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <Row>
           {playlists.map((playlist) => (
-            <PlaylistCard key={playlist.id} playlist={playlist} />
+            <RowItem key={playlist.id}>
+              <PlaylistCard playlist={playlist} />
+            </RowItem>
           ))}
-        </div>
+        </Row>
       )}
     </section>
   );
@@ -61,20 +101,26 @@ export default async function ChartsPage() {
   const sections: HomeSection[] = data?.sections ?? [];
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-8">
-      <section className="rounded-[2rem] bg-[var(--color-surface)] p-6">
-        <p className="text-sm text-white/50">Trending</p>
-        <h1 className="mt-2 text-3xl font-semibold text-white">Charts</h1>
-      </section>
+    <div className="mx-auto flex max-w-7xl flex-col gap-16 px-2 py-4">
+      {/* Header — clean, minimal, typographic */}
+      <header className="flex flex-col gap-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Trending</p>
+        <h1 className="text-5xl font-bold tracking-tight text-white">Charts</h1>
+      </header>
 
       {sections.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-white/60">
-          Charts will appear here once the Innertube connection is active.
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-20 text-center">
+          <p className="text-sm font-medium text-white/70">No charts found</p>
+          <p className="text-sm text-white/40">
+            Charts will appear here once the Innertube connection is active.
+          </p>
         </div>
       ) : (
-        sections.map((section, i) => (
-          <SectionGrid key={i} section={section} />
-        ))
+        <div className="flex flex-col gap-16">
+          {sections.map((section, i) => (
+            <SectionGrid key={i} section={section} />
+          ))}
+        </div>
       )}
     </div>
   );

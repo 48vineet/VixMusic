@@ -15,11 +15,9 @@ export default function LoginPage() {
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
 
-  // Auto-start on mount
   useEffect(() => {
     startFlow();
     return () => { if (pollTimer.current) clearTimeout(pollTimer.current); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function startFlow() {
@@ -72,99 +70,116 @@ export default function LoginPage() {
   }
 
   async function copyCode(code: string) {
-    await navigator.clipboard.writeText(code).catch(() => {});
+    await navigator.clipboard.writeText(code).catch(() => { });
   }
 
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center gap-8 py-16">
-      <div className="text-center">
-        <h1 className="text-3xl font-semibold text-white">Sign in with YouTube</h1>
-        <p className="mt-2 text-sm text-white/50">
-          Connect your Google account to access liked songs, playlists, and personal recommendations.
+    <div className="mx-auto flex max-w-lg flex-col items-center gap-12 py-20 px-6">
+      {/* Header Section */}
+      <header className="text-center space-y-3">
+        <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/30">Authentication</p>
+        <h1 className="text-4xl font-bold tracking-tight text-white">Sign in with YouTube</h1>
+        <p className="mx-auto max-w-sm text-sm leading-relaxed text-white/40">
+          Connect your Google account to sync your library and personal recommendations.
         </p>
-      </div>
+      </header>
 
-      <div className="w-full rounded-[2rem] border border-white/10 bg-white/5 p-8">
+      {/* Main Flow Area */}
+      <div className="w-full min-h-[320px] flex flex-col justify-center">
         {phase.type === "idle" || phase.type === "loading" ? (
-          <div className="flex flex-col items-center gap-4 py-8">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-white" />
-            <p className="text-sm text-white/50">Starting login…</p>
+          <div className="flex flex-col items-center gap-6 py-12">
+            <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-white/5 border-t-[var(--color-accent)]" />
+            <p className="text-xs font-semibold uppercase tracking-widest text-white/20">Establishing secure connection</p>
           </div>
         ) : phase.type === "waiting" ? (
-          <div className="flex flex-col items-center gap-6">
-            {/* Step indicator */}
-            <div className="flex w-full gap-3">
-              {["1. Go to the link", "2. Enter the code", "3. Approve"].map((step, i) => (
-                <div key={i} className="flex-1 rounded-xl bg-white/5 p-3 text-center">
-                  <p className="text-xs text-white/40">{step}</p>
+          <div className="flex flex-col items-center gap-10">
+            {/* Steps — Glass pills */}
+            <div className="flex w-full gap-2">
+              {["Go to link", "Enter code", "Approve"].map((step, i) => (
+                <div key={i} className="flex-1 rounded-lg border border-white/[0.03] bg-white/[0.02] py-2.5 text-center">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-white/20">
+                    <span className="mr-1.5 opacity-50">{i + 1}</span> {step}
+                  </p>
                 </div>
               ))}
             </div>
 
-            {/* Verification URL */}
-            <a
-              href={phase.verificationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-medium text-[var(--color-accent)] underline underline-offset-4"
-            >
-              {phase.verificationUrl}
-            </a>
-
-            {/* User code */}
-            <div className="flex flex-col items-center gap-2">
-              <p className="text-xs text-white/40">Enter this code</p>
-              <button
-                onClick={() => copyCode(phase.userCode)}
-                className="rounded-2xl border border-white/20 bg-white/10 px-8 py-4 font-mono text-3xl font-bold tracking-[0.3em] text-white hover:bg-white/15"
-                title="Click to copy"
+            {/* Verification Link */}
+            <div className="text-center space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-white/30">Step 1: Open this URL</p>
+              <a
+                href={phase.verificationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block text-lg font-medium text-[var(--color-accent)] hover:brightness-110 transition-all underline underline-offset-8 decoration-white/10"
               >
-                {phase.userCode}
-              </button>
-              <p className="text-xs text-white/30">Click to copy</p>
+                {phase.verificationUrl.replace(/^https?:\/\//, '')}
+              </a>
             </div>
 
-            {/* Waiting indicator */}
-            <div className="flex items-center gap-2 text-sm text-white/40">
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white/60" />
-              Waiting for approval…
+            {/* User Code Hero */}
+            <div className="flex flex-col items-center gap-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-white/30">Step 2: Enter code</p>
+              <button
+                onClick={() => copyCode(phase.userCode)}
+                className="group relative rounded-3xl border border-white/10 bg-white/[0.03] px-12 py-6 transition-all hover:bg-white/[0.06] hover:border-white/20 active:scale-[0.98]"
+                title="Click to copy"
+              >
+                <span className="font-mono text-5xl font-black tracking-[0.25em] text-white">
+                  {phase.userCode}
+                </span>
+                {/* Tooltip-like hint */}
+                <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[9px] font-bold uppercase tracking-widest text-white/20 opacity-0 group-hover:opacity-100 transition-opacity">
+                  Click to copy
+                </span>
+              </button>
+            </div>
+
+            {/* Status Indicator */}
+            <div className="flex items-center gap-3 rounded-full border border-white/5 bg-white/[0.02] px-5 py-2 text-[10px] font-bold uppercase tracking-widest text-white/40">
+              <div className="h-2 w-2 animate-pulse rounded-full bg-[var(--color-accent)] shadow-[0_0_8px_var(--color-accent)]" />
+              Waiting for approval
             </div>
           </div>
         ) : phase.type === "success" ? (
-          <div className="flex flex-col items-center gap-4 py-8">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-green-500/20">
-              <svg className="h-8 w-8 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
+          <div className="flex flex-col items-center gap-6 py-8">
+            <div className="relative">
+              <div className="absolute inset-0 animate-ping rounded-full bg-green-500/20" />
+              <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-green-500/10 border border-green-500/20">
+                <svg className="h-10 w-10 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
             </div>
-            {phase.picture && (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={phase.picture} alt={phase.name} className="h-14 w-14 rounded-full" />
-            )}
-            <p className="font-semibold text-white">Signed in as {phase.name}</p>
-            <p className="text-sm text-white/40">Redirecting…</p>
+            <div className="text-center">
+              <p className="text-xl font-bold text-white">Welcome back, {phase.name.split(' ')[0]}</p>
+              <p className="mt-1 text-xs font-medium text-white/30 uppercase tracking-widest">Redirecting to your library</p>
+            </div>
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-4 py-8">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500/20">
-              <svg className="h-7 w-7 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <div className="flex flex-col items-center gap-6 py-8">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-red-500/5 border border-red-500/10">
+              <svg className="h-8 w-8 text-red-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </div>
-            <p className="text-sm text-white/60">{phase.message}</p>
+            <p className="text-sm font-medium text-white/40">{phase.message}</p>
             <button
               onClick={startFlow}
-              className="rounded-full bg-[var(--color-accent)] px-6 py-2.5 text-sm font-medium text-white"
+              className="rounded-xl bg-white px-8 py-3 text-sm font-bold text-black transition-transform active:scale-95"
             >
-              Try again
+              Try Again
             </button>
           </div>
         )}
       </div>
 
-      <p className="text-center text-xs text-white/30">
-        Your credentials are stored encrypted in a secure cookie. ArchiveTune never stores your password.
-      </p>
+      {/* Footer Disclaimer */}
+      <footer className="mt-8 max-w-xs text-center">
+        <p className="text-[10px] leading-relaxed font-medium uppercase tracking-wider text-white/10">
+          ArchiveTune uses official YouTube device authentication. Your password is never seen or stored.
+        </p>
+      </footer>
     </div>
   );
 }

@@ -12,44 +12,56 @@ async function getMoodsPage() {
   return response.json();
 }
 
+// Saturated, solid colors for a premium, non-dull look
 const MOOD_COLORS = [
-  "from-purple-600/30 to-purple-900/20",
-  "from-blue-600/30 to-blue-900/20",
-  "from-green-600/30 to-green-900/20",
-  "from-orange-600/30 to-orange-900/20",
-  "from-pink-600/30 to-pink-900/20",
-  "from-indigo-600/30 to-indigo-900/20",
-  "from-teal-600/30 to-teal-900/20",
-  "from-red-600/30 to-red-900/20",
+  "bg-[#E8115B]", // Pink/Red
+  "bg-[#148A08]", // Green
+  "bg-[#BC4639]", // Orange/Red
+  "bg-[#8D67AB]", // Purple
+  "bg-[#1E3264]", // Deep Blue
+  "bg-[#777777]", // Gray
+  "bg-[#AF2896]", // Bright Purple
+  "bg-[#D84000]", // Bright Orange
+  "bg-[#006450]", // Dark Teal
+  "bg-[#8C1932]", // Maroon
+  "bg-[#503750]", // Eggplant
+  "bg-[#0D73EC]", // Blue
 ];
 
 export default async function MoodsPage() {
   const data = await getMoodsPage();
-
-  // The playlists array contains musicNavigationButtonRenderer items
-  // Each has id (browseId), title, and params
   const moods: Playlist[] = data?.playlists ?? [];
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-8">
-      <section className="rounded-[2rem] bg-[var(--color-surface)] p-6">
-        <p className="text-sm text-white/50">Browse by vibe</p>
-        <h1 className="mt-2 text-3xl font-semibold text-white">Moods & Genres</h1>
-      </section>
+    <div className="mx-auto flex max-w-7xl flex-col gap-12 px-4 py-8">
+      {/* Header — clean, minimal, typographic */}
+      <header className="flex flex-col gap-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Browse by vibe</p>
+        <h1 className="text-5xl font-bold tracking-tight text-white">Moods & Genres</h1>
+      </header>
 
       {moods.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-white/60">
-          Moods & Genres will appear here once the Innertube connection is active.
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-20 text-center">
+          <p className="text-sm font-medium text-white/70">No categories found</p>
+          <p className="text-sm text-white/40">
+            Moods & Genres will appear here once the Innertube connection is active.
+          </p>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
           {moods.map((mood, i) => (
             <Link
               key={`${mood.title}-${i}`}
               href={`/explore?browseId=${encodeURIComponent(mood.id)}${mood.params ? `&params=${encodeURIComponent(mood.params)}` : ""}`}
-              className={`rounded-2xl bg-gradient-to-br ${MOOD_COLORS[i % MOOD_COLORS.length]} border border-white/10 p-6 transition-transform hover:scale-[1.02]`}
+              className={`relative h-28 overflow-hidden rounded-xl ${MOOD_COLORS[i % MOOD_COLORS.length]} p-5 shadow-md active:opacity-90`}
             >
-              <span className="text-lg font-semibold text-white">{mood.title}</span>
+              {/* The Title */}
+              <span className="relative z-10 text-xl font-bold tracking-tight text-white">
+                {mood.title}
+              </span>
+
+              {/* Downgrade gradient overlay: ensures vibrancy at top, depth at bottom */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-white/10" />
             </Link>
           ))}
         </div>
