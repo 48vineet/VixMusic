@@ -2,7 +2,7 @@ import { AlbumCard } from "@/components/cards/album-card";
 import { ArtistCard } from "@/components/cards/artist-card";
 import { SongCard } from "@/components/cards/song-card";
 import type { Album, Artist, HomeSection, Song } from "@/lib/models/types";
-import { getBaseUrl } from "@/lib/server";
+import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
 interface ArtistData {
   name: string;
@@ -15,26 +15,22 @@ interface ArtistData {
 }
 
 async function getArtistData(id: string): Promise<ArtistData | null> {
-  const baseUrl = await getBaseUrl();
-  const response = await fetch(
-    `${baseUrl}/api/innertube/browse?browseId=${encodeURIComponent(id)}`,
-    { cache: "no-store" },
-  );
-
-  if (!response.ok) {
+  try {
+    const innertube = await createInnerTube();
+    const response = await innertube.browse(id);
+    const data = parseBrowseResponse(response);
+    return {
+      name: data.metadata?.title ?? "Artist",
+      description: data.metadata?.description,
+      thumbnailUrl: data.metadata?.thumbnailUrl,
+      sections: data.sections ?? [],
+      songs: data.songs ?? [],
+      albums: data.albums ?? [],
+      artists: data.artists ?? [],
+    };
+  } catch {
     return null;
   }
-
-  const data = await response.json();
-  return {
-    name: data.metadata?.title ?? "Artist",
-    description: data.metadata?.description,
-    thumbnailUrl: data.metadata?.thumbnailUrl,
-    sections: data.sections ?? [],
-    songs: (data.songs ?? []) as Song[],
-    albums: (data.albums ?? []) as Album[],
-    artists: (data.artists ?? []) as Artist[],
-  };
 }
 
 export default async function ArtistPage({ params }: { params: Promise<{ id: string }> }) {

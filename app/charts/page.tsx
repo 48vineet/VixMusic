@@ -1,18 +1,18 @@
-import { getBaseUrl } from "@/lib/server";
 import { SongCard } from "@/components/cards/song-card";
 import { AlbumCard } from "@/components/cards/album-card";
 import { ArtistCard } from "@/components/cards/artist-card";
 import { PlaylistCard } from "@/components/cards/playlist-card";
 import type { Song, Album, Artist, Playlist, HomeSection } from "@/lib/models/types";
+import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
 async function getChartsPage() {
-  const baseUrl = await getBaseUrl();
-  const response = await fetch(
-    `${baseUrl}/api/innertube/browse?browseId=FEmusic_charts`,
-    { cache: "no-store" },
-  );
-  if (!response.ok) return null;
-  return response.json();
+  try {
+    const innertube = await createInnerTube();
+    const response = await innertube.browse("FEmusic_charts");
+    return parseBrowseResponse(response);
+  } catch {
+    return null;
+  }
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -23,7 +23,6 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Horizontal scrolling row — Enlarged fixed-width cards, hidden scrollbar, scroll-snap.
 function Row({ children }: { children: React.ReactNode }) {
   return (
     <div className="-mx-1 flex snap-x snap-mandatory gap-6 overflow-x-auto px-1 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -33,7 +32,6 @@ function Row({ children }: { children: React.ReactNode }) {
 }
 
 function RowItem({ children }: { children: React.ReactNode }) {
-  // Increased width from w-44 to w-60 for a much more prominent look
   return <div className="w-52 shrink-0 snap-start sm:w-60">{children}</div>;
 }
 
@@ -46,8 +44,6 @@ function SectionGrid({ section }: { section: HomeSection }) {
   return (
     <section className="space-y-6">
       <SectionLabel>{section.title}</SectionLabel>
-
-      {/* Ranked song list — large bold numbers for chart context */}
       {songs.length > 0 && (
         <div className="space-y-3">
           {songs.slice(0, 20).map((song, i) => (
@@ -62,33 +58,24 @@ function SectionGrid({ section }: { section: HomeSection }) {
           ))}
         </div>
       )}
-
       {albums.length > 0 && (
         <Row>
           {albums.map((album) => (
-            <RowItem key={album.id}>
-              <AlbumCard album={album} />
-            </RowItem>
+            <RowItem key={album.id}><AlbumCard album={album} /></RowItem>
           ))}
         </Row>
       )}
-
       {artists.length > 0 && (
         <Row>
           {artists.map((artist) => (
-            <RowItem key={artist.id ?? artist.name}>
-              <ArtistCard artist={artist} />
-            </RowItem>
+            <RowItem key={artist.id ?? artist.name}><ArtistCard artist={artist} /></RowItem>
           ))}
         </Row>
       )}
-
       {playlists.length > 0 && (
         <Row>
           {playlists.map((playlist) => (
-            <RowItem key={playlist.id}>
-              <PlaylistCard playlist={playlist} />
-            </RowItem>
+            <RowItem key={playlist.id}><PlaylistCard playlist={playlist} /></RowItem>
           ))}
         </Row>
       )}
@@ -102,7 +89,6 @@ export default async function ChartsPage() {
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-16 px-2 py-4">
-      {/* Header — clean, minimal, typographic */}
       <header className="flex flex-col gap-2">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Trending</p>
         <h1 className="text-5xl font-bold tracking-tight text-white">Charts</h1>

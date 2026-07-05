@@ -1,17 +1,17 @@
-import { getBaseUrl } from "@/lib/server";
 import { SongCard } from "@/components/cards/song-card";
 import { AlbumCard } from "@/components/cards/album-card";
 import { PlaylistCard } from "@/components/cards/playlist-card";
 import type { Song, Album, Playlist, HomeSection } from "@/lib/models/types";
+import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
 async function getNewReleases() {
-  const baseUrl = await getBaseUrl();
-  const response = await fetch(
-    `${baseUrl}/api/innertube/browse?browseId=FEmusic_new_releases_albums`,
-    { cache: "no-store" },
-  );
-  if (!response.ok) return null;
-  return response.json();
+  try {
+    const innertube = await createInnerTube();
+    const response = await innertube.browse("FEmusic_new_releases_albums");
+    return parseBrowseResponse(response);
+  } catch {
+    return null;
+  }
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -39,7 +39,6 @@ export default async function NewReleasesPage() {
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-16 px-4 py-8">
-      {/* Header — clean, minimal, typographic */}
       <header className="flex flex-col gap-2">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Fresh drops</p>
         <h1 className="text-5xl font-bold tracking-tight text-white">New Releases</h1>
@@ -54,7 +53,6 @@ export default async function NewReleasesPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-16">
-          {/* Render top-level albums if available */}
           {topAlbums.length > 0 && (
             <section className="space-y-6">
               <SectionLabel>New Albums</SectionLabel>
@@ -66,28 +64,20 @@ export default async function NewReleasesPage() {
             </section>
           )}
 
-          {/* Render sections */}
           {sections.map((section, i) => {
             const songs = section.items.filter((item): item is Song => "videoId" in item);
             const albums = section.items.filter(
               (item): item is Album =>
-                !("videoId" in item) &&
-                !("name" in item) &&
-                "id" in item &&
-                item.id.startsWith("MPRE")
+                !("videoId" in item) && !("name" in item) && "id" in item && item.id.startsWith("MPRE"),
             );
             const playlists = section.items.filter(
               (item): item is Playlist =>
-                !("videoId" in item) &&
-                !("name" in item) &&
-                "id" in item &&
-                !item.id.startsWith("MPRE")
+                !("videoId" in item) && !("name" in item) && "id" in item && !item.id.startsWith("MPRE"),
             );
 
             return (
               <section key={i} className="space-y-6">
                 <SectionLabel>{section.title}</SectionLabel>
-
                 {songs.length > 0 && (
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     {songs.map((song) => (
@@ -95,7 +85,6 @@ export default async function NewReleasesPage() {
                     ))}
                   </div>
                 )}
-
                 {albums.length > 0 && (
                   <Grid>
                     {albums.map((album) => (
@@ -103,7 +92,6 @@ export default async function NewReleasesPage() {
                     ))}
                   </Grid>
                 )}
-
                 {playlists.length > 0 && (
                   <Grid>
                     {playlists.map((playlist) => (

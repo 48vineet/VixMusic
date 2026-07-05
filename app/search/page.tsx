@@ -3,20 +3,16 @@ import { AlbumCard } from "@/components/cards/album-card";
 import { ArtistCard } from "@/components/cards/artist-card";
 import { PlaylistCard } from "@/components/cards/playlist-card";
 import type { Album, Artist, Playlist, SearchResult, Song } from "@/lib/models/types";
-import { getBaseUrl } from "@/lib/server";
+import { createInnerTube, parseSearchResponse } from "@/lib/innertube";
 
-async function getSearchResults(query: string) {
-  const baseUrl = await getBaseUrl();
-  const response = await fetch(
-    `${baseUrl}/api/innertube/search?q=${encodeURIComponent(query)}`,
-    { cache: "no-store" },
-  );
-
-  if (!response.ok) {
+async function getSearchResults(query: string): Promise<SearchResult | null> {
+  try {
+    const innertube = await createInnerTube();
+    const response = await innertube.search(query);
+    return parseSearchResponse(response);
+  } catch {
     return null;
   }
-
-  return (await response.json()) as SearchResult;
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -53,13 +49,12 @@ export default async function SearchPage({
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-12 px-1 py-2">
-      {/* Header — typographic, no heavy box */}
       <header className="flex flex-col gap-2">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Search</p>
         <h1 className="text-4xl font-semibold tracking-tight text-white">
           {q ? (
             <>
-              Results for <span className="text-white/60">“{q}”</span>
+              Results for <span className="text-white/60">"{q}"</span>
             </>
           ) : (
             "Find your next track"
@@ -67,7 +62,6 @@ export default async function SearchPage({
         </h1>
       </header>
 
-      {/* No query yet */}
       {!q && (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
           <p className="text-sm font-medium text-white/70">Search YouTube Music</p>
@@ -77,7 +71,6 @@ export default async function SearchPage({
         </div>
       )}
 
-      {/* Query with no results */}
       {q && !hasResults && (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
           <p className="text-sm font-medium text-white/70">No matches found</p>
@@ -87,7 +80,6 @@ export default async function SearchPage({
         </div>
       )}
 
-      {/* Results */}
       {hasResults && results && (
         <div className="flex flex-col gap-12">
           {results.songs.length > 0 && (

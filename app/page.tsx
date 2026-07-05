@@ -3,22 +3,16 @@ import { ArtistCard } from "@/components/cards/artist-card";
 import { PlaylistCard } from "@/components/cards/playlist-card";
 import { SongCard } from "@/components/cards/song-card";
 import type { Album, Artist, Playlist, Song } from "@/lib/models/types";
-import { getBaseUrl } from "@/lib/server";
+import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
 async function getBrowseData() {
-  const baseUrl = await getBaseUrl();
-  const response = await fetch(`${baseUrl}/api/innertube/browse`, {
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
+  try {
+    const innertube = await createInnerTube();
+    const response = await innertube.browse();
+    return parseBrowseResponse(response);
+  } catch {
     return null;
   }
-
-  return (await response.json()) as {
-    sections: Array<{ title: string; items: Array<Song | Album | Artist | Playlist> }>;
-    songs: Song[];
-  };
 }
 
 function SectionGrid({ title, items }: { title: string; items: Array<Song | Album | Artist | Playlist> }) {
@@ -61,7 +55,6 @@ export default async function Home() {
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-10">
-      {/* Minimal greeting */}
       <section className="pt-2">
         <h1 className="text-2xl font-medium text-white">{getGreeting()}</h1>
       </section>
