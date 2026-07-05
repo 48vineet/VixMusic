@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { SongCard } from "@/components/cards/song-card";
 import { usePlayerStore } from "@/lib/player/store";
 import type { Song } from "@/lib/models/types";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 type Tab = "liked" | "history" | "playlists";
 
@@ -14,22 +17,24 @@ interface LocalPlaylist {
   createdAt: number;
 }
 
+interface YTLibraryResponse {
+  songs: Song[];
+  loggedIn: boolean;
+  error?: string;
+}
+
+// ── localStorage helpers ──────────────────────────────────────────────────────
+
 function getStoredSongs(key: string): Song[] {
   if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? "[]");
-  } catch {
-    return [];
-  }
+  try { return JSON.parse(localStorage.getItem(key) ?? "[]"); }
+  catch { return []; }
 }
 
 function getStoredPlaylists(): LocalPlaylist[] {
   if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem("at_playlists") ?? "[]");
-  } catch {
-    return [];
-  }
+  try { return JSON.parse(localStorage.getItem("at_playlists") ?? "[]"); }
+  catch { return []; }
 }
 
 function savePlaylists(playlists: LocalPlaylist[]) {
@@ -59,19 +64,30 @@ export default function LibraryPage() {
   const [newPlaylistName, setNewPlaylistName] = useState("");
 
   const likedIds = usePlayerStore((s) => s.likedIds);
+  const [localLiked, setLocalLiked] = useState<Song[]>([]);
+  useEffect(() => { setLocalLiked(getStoredSongs("at_liked")); }, [likedIds]);
 
-  const refresh = useCallback(() => {
-    setHistory(getStoredSongs("at_history"));
+  // YouTube Music liked songs + history (requires login)
+  const ytLiked = useYTLibrary("liked");
+  const ytHistory = useYTLibrary("history");
+
+  // Merged lists: YT first, local fills gaps
+  const likedSongs = mergeSongs(ytLiked.songs, localLiked);
+  const historySongs = mergeSongs(ytHistory.songs, localHistory);
+
+  // Local history + playlists from localStorage
+  const refreshLocal = useCallback(() => {
+    setLocalHistory(getStoredSongs("at_history"));
     setPlaylists(getStoredPlaylists());
   }, []);
 
   useEffect(() => {
-    refresh();
-    window.addEventListener("focus", refresh);
-    window.addEventListener("storage", refresh);
+    refreshLocal();
+    window.addEventListener("focus", refreshLocal);
+    window.addEventListener("storage", refreshLocal);
     return () => {
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("storage", refresh);
+      window.removeEventListener("focus", refreshLocal);
+      window.removeEventListener("storage", refreshLocal);
     };
   }, [refresh]);
 
@@ -82,10 +98,9 @@ export default function LibraryPage() {
 
   const createPlaylist = () => {
     if (!newPlaylistName.trim()) return;
-    const updated = [
-      ...playlists,
-      { id: crypto.randomUUID(), name: newPlaylistName.trim(), songs: [], createdAt: Date.now() },
-    ];
+    const updated = [...playlists, {
+      id: crypto.randomUUID(), name: newPlaylistName.trim(), songs: [], createdAt: Date.now(),
+    }];
     savePlaylists(updated);
     setPlaylists(updated);
     setNewPlaylistName("");
@@ -97,13 +112,18 @@ export default function LibraryPage() {
     setPlaylists(updated);
   };
 
+  const isLoadingLiked = ytLiked.loading;
+  const isLoadingHistory = ytHistory.loading;
+  const loggedIn = ytLiked.loggedIn; // same session for both
+
   const tabs: { key: Tab; label: string }[] = [
     { key: "liked", label: "Liked" },
     { key: "history", label: "History" },
     { key: "playlists", label: "Playlists" },
   ];
 
-  const currentSongs = tab === "liked" ? likedList : tab === "history" ? history : [];
+  const currentSongs   = tab === "liked" ? likedSongs : tab === "history" ? historySongs : [];
+  const currentLoading = tab === "liked" ? isLoadingLiked : tab === "history" ? isLoadingHistory : false;
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-12 px-4 py-8">
