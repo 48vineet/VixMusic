@@ -47,13 +47,11 @@ function computeStats(history: Song[]): ListeningStats {
     .slice(0, 10)
     .map(([name, plays]) => ({ name, plays }));
 
-  // Estimate total minutes (assume average song is ~3.5 min if no duration)
   const totalMinutes = history.reduce((acc, song) => {
     const raw = song.duration;
-    let seconds = 210; // default ~3.5 min
+    let seconds = 210;
     if (raw) {
       if (raw.includes(":")) {
-        // Format "M:SS" or "H:MM:SS"
         const parts = raw.split(":").map(Number);
         if (parts.length === 3) {
           seconds = (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
@@ -73,48 +71,57 @@ function computeStats(history: Song[]): ListeningStats {
     totalMinutes: Math.round(totalMinutes),
     topSongs,
     topArtists,
-    streakDays: 0, // Would need date tracking for real streaks
+    streakDays: 0,
   };
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-white/40">
+      {children}
+    </h2>
+  );
 }
 
 export default function StatsPage() {
   const [history] = useState<Song[]>(() => getHistory());
-
   const stats = useMemo(() => computeStats(history), [history]);
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-8">
-      {/* Header */}
-      <section className="rounded-[2rem] bg-[var(--color-surface)] p-6">
-        <p className="text-sm text-white/50">Your Year in Music</p>
-        <h1 className="mt-2 text-3xl font-semibold text-white">Listening Stats</h1>
-      </section>
+    <div className="mx-auto flex max-w-7xl flex-col gap-16 px-4 py-8">
+      {/* Header — clean, minimal, typographic */}
+      <header className="flex flex-col gap-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Your Year in Music</p>
+        <h1 className="text-4xl font-semibold tracking-tight text-white">Listening Stats</h1>
+      </header>
 
-      {/* Summary cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-center">
-          <p className="text-4xl font-bold text-[var(--color-accent)]">{stats.totalPlays}</p>
-          <p className="mt-1 text-sm text-white/60">Total plays</p>
+      {/* Summary Metrics — High contrast, borderless */}
+      <div className="grid gap-8 sm:grid-cols-3">
+        <div className="flex flex-col gap-1">
+          <p className="text-5xl font-bold tracking-tighter text-white">{stats.totalPlays.toLocaleString()}</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/30">Total plays</p>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-center">
-          <p className="text-4xl font-bold text-[var(--color-accent)]">{stats.totalMinutes.toLocaleString()}</p>
-          <p className="mt-1 text-sm text-white/60">Minutes listened</p>
+        <div className="flex flex-col gap-1">
+          <p className="text-5xl font-bold tracking-tighter text-white">{stats.totalMinutes.toLocaleString()}</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/30">Minutes listened</p>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-center">
-          <p className="text-4xl font-bold text-[var(--color-accent)]">{stats.topArtists.length}</p>
-          <p className="mt-1 text-sm text-white/60">Artists discovered</p>
+        <div className="flex flex-col gap-1">
+          <p className="text-5xl font-bold tracking-tighter text-white">{stats.topArtists.length}</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/30">Artists discovered</p>
         </div>
       </div>
 
       {/* Top Songs */}
       {stats.topSongs.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-xl font-semibold text-white">Top Songs</h2>
-          <div className="space-y-2">
+        <section className="space-y-6">
+          <SectionLabel>Top Songs</SectionLabel>
+          <div className="flex flex-col gap-2">
             {stats.topSongs.map((song, i) => (
-              <div key={song.videoId} className="flex items-center gap-4 rounded-xl bg-white/5 px-4 py-3">
-                <span className="w-8 text-center text-lg font-bold text-white/30">{i + 1}</span>
-                <div className="h-10 w-10 overflow-hidden rounded-lg bg-white/10">
+              <div key={song.videoId} className="group flex items-center gap-5 rounded-2xl p-2 transition-colors hover:bg-white/5">
+                <span className="w-8 shrink-0 text-right text-base font-bold tabular-nums text-white/20">
+                  {i + 1}
+                </span>
+                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white/5">
                   {song.thumbnailUrl && (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img src={song.thumbnailUrl} alt="" className="h-full w-full object-cover" />
@@ -122,11 +129,10 @@ export default function StatsPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="truncate font-medium text-white">{song.title}</p>
-                  <p className="truncate text-sm text-white/50">
+                  <p className="truncate text-xs text-white/40">
                     {song.artists.map((a) => a.name).join(", ")}
                   </p>
                 </div>
-                <span className="text-sm text-white/40">{song.playCount} plays</span>
               </div>
             ))}
           </div>
@@ -135,21 +141,24 @@ export default function StatsPage() {
 
       {/* Top Artists */}
       {stats.topArtists.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-xl font-semibold text-white">Top Artists</h2>
+        <section className="space-y-6">
+          <SectionLabel>Top Artists</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2">
             {stats.topArtists.map((artist, i) => (
-              <div key={artist.name} className="flex items-center gap-4 rounded-xl bg-white/5 px-4 py-3">
-                <span className="w-8 text-center text-lg font-bold text-white/30">{i + 1}</span>
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-accent)]/20">
-                  <span className="text-sm font-semibold text-[var(--color-accent)]">
-                    {artist.name.charAt(0).toUpperCase()}
-                  </span>
+              <div key={artist.name} className="group flex items-center gap-5 rounded-2xl border border-white/[0.03] bg-white/[0.02] p-4 transition-colors hover:bg-white/5">
+                <span className="text-base font-bold tabular-nums text-white/20">
+                  {i + 1}
+                </span>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/5 text-xs font-bold text-white/40 group-hover:bg-white/10 group-hover:text-white">
+                  {artist.name.charAt(0).toUpperCase()}
                 </div>
-                <div className="flex-1">
-                  <p className="font-medium text-white">{artist.name}</p>
+                <div className="flex-1 min-w-0">
+                  <p className="truncate font-medium text-white">{artist.name}</p>
                 </div>
-                <span className="text-sm text-white/40">{artist.plays} plays</span>
+                <div className="text-right">
+                  <p className="text-sm font-semibold text-white/90">{artist.plays}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-white/20">Plays</p>
+                </div>
               </div>
             ))}
           </div>
@@ -157,8 +166,9 @@ export default function StatsPage() {
       )}
 
       {stats.totalPlays === 0 && (
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-center text-white/50">
-          Start listening to see your stats here!
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-20 text-center">
+          <p className="text-sm font-medium text-white/70">No data yet</p>
+          <p className="text-sm text-white/40">Start listening to build your musical profile.</p>
         </div>
       )}
     </div>

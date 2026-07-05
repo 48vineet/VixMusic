@@ -75,14 +75,14 @@ function IconMusic() {
 function SkeletonLines() {
   const widths = ["72%", "88%", "60%", "80%", "50%", "78%", "65%", "85%"];
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "20px", padding: "8px 0" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "28px", padding: "8px 0" }}>
       {widths.map((w, i) => (
         <div
           key={i}
           style={{
-            height: "20px",
+            height: "30px",
             width: w,
-            borderRadius: "6px",
+            borderRadius: "8px",
             background: "rgba(255,255,255,0.07)",
             animation: `shimmer 1.4s ease-in-out ${(i * 0.08).toFixed(2)}s infinite`,
           }}
@@ -106,14 +106,15 @@ function SkeletonLines() {
 interface LyricsPanelProps {
   currentTime: number;
   audioDuration: number;
+  seek?: (time: number) => void;
 }
 
-export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
+export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelProps) {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
-  const lyricsData   = usePlayerStore((s) => s.lyricsData);
+  const lyricsData = usePlayerStore((s) => s.lyricsData);
   const selectResult = usePlayerStore((s) => s.selectLyricsResult);
-  const scrollRef    = useRef<HTMLDivElement>(null);
-  const activeRef    = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll active line into view — centre it in the scroll container
   useEffect(() => {
@@ -124,16 +125,16 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
     const elMid = el.offsetTop + el.offsetHeight / 2;
     const delta = elMid - containerMid;
     container.scrollBy({ top: delta, behavior: "smooth" });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTime]);
 
   if (!currentTrack) return null;
 
-  const loading       = lyricsData?.loading ?? false;
-  const results       = lyricsData?.results ?? [];
+  const loading = lyricsData?.loading ?? false;
+  const results = lyricsData?.results ?? [];
   const selectedIndex = lyricsData?.selectedIndex ?? 0;
-  const selected      = results[selectedIndex] ?? null;
-  const lyricsText    = selected?.lyrics ?? null;
+  const selected = results[selectedIndex] ?? null;
+  const lyricsText = selected?.lyrics ?? null;
 
   const { lines, isSynced } = lyricsText ? parseLyrics(lyricsText) : { lines: [], isSynced: false };
 
@@ -154,21 +155,32 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
     refetchLyricsForTrack(currentTrack.videoId, currentTrack.title, artist, durationSec);
   }
 
-  // ── Line opacity helpers ──────────────────────────────────────────────────
+  // ── Apple-Music-style line styling: scale + blur depth of field ────────────
 
   function getLineStyle(i: number): React.CSSProperties {
-    if (i === activeIndex) {
-      return { color: "#ffffff", fontWeight: 700, fontSize: "1.25rem", opacity: 1 };
-    }
     const dist = Math.abs(i - activeIndex);
-    if (i < activeIndex) {
-      // past lines — fade out further back
-      const opacity = Math.max(0.12, 0.45 - dist * 0.06);
-      return { color: "#ffffff", opacity, fontSize: "1.1rem", fontWeight: 400 };
+
+    if (i === activeIndex) {
+      return {
+        color: "#ffffff",
+        opacity: 1,
+        fontWeight: 800,
+        filter: "blur(0px)",
+        transform: "scale(1)",
+      };
     }
-    // upcoming lines — slightly brighter than past
-    const opacity = Math.max(0.2, 0.55 - dist * 0.06);
-    return { color: "#ffffff", opacity, fontSize: "1.1rem", fontWeight: 400 };
+
+    // Inactive lines fade AND blur progressively with distance — the signature look
+    const opacity = Math.max(0.28, 0.5 - dist * 0.05);
+    const blur = Math.min(2.4, 0.6 + dist * 0.35);
+
+    return {
+      color: "#ffffff",
+      opacity,
+      fontWeight: 700,
+      filter: `blur(${blur}px)`,
+      transform: "scale(0.96)",
+    };
   }
 
   return (
@@ -195,7 +207,6 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
           borderBottom: "1px solid rgba(255,255,255,0.06)",
         }}
       >
-        {/* Title + provider pills */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
           <span
             style={{
@@ -210,7 +221,6 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
             Lyrics
           </span>
 
-          {/* Provider pills — shown even while loading so there's no layout jump */}
           {results.length > 0 && (
             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
               {results.map((r, i) => (
@@ -274,47 +284,42 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
 
       {/* ── Scroll body with fade masks ── */}
       <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
-        {/* Top fade */}
         <div
           style={{
             position: "absolute",
             top: 0,
             left: 0,
             right: 0,
-            height: "60px",
-            background: "linear-gradient(to bottom, rgba(18,18,18,0.85) 0%, transparent 100%)",
+            height: "72px",
+            background: "linear-gradient(to bottom, rgba(18,18,18,0.9) 0%, transparent 100%)",
             pointerEvents: "none",
             zIndex: 1,
           }}
         />
-        {/* Bottom fade */}
         <div
           style={{
             position: "absolute",
             bottom: 0,
             left: 0,
             right: 0,
-            height: "80px",
-            background: "linear-gradient(to top, rgba(18,18,18,0.9) 0%, transparent 100%)",
+            height: "96px",
+            background: "linear-gradient(to top, rgba(18,18,18,0.95) 0%, transparent 100%)",
             pointerEvents: "none",
             zIndex: 1,
           }}
         />
 
-        {/* Scroll container — hidden scrollbar */}
         <div
           ref={scrollRef}
           style={{
             height: "100%",
             overflowY: "auto",
-            padding: "24px 28px 80px",
+            padding: "40px 32px 120px",
             scrollbarWidth: "none",
           }}
         >
-          {/* Loading skeleton */}
           {loading && results.length === 0 && <SkeletonLines />}
 
-          {/* No results */}
           {!loading && results.length === 0 && (
             <div
               style={{
@@ -348,35 +353,26 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
             </div>
           )}
 
-          {/* Synced lyrics */}
+          {/* Synced lyrics — Apple Music karaoke style */}
           {lyricsText && isSynced && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "26px" }}>
               {lines.map((line, i) => (
                 <div
                   key={i}
                   ref={i === activeIndex ? activeRef : undefined}
+                  onClick={seek ? () => seek(line.time) : undefined}
                   style={{
-                    lineHeight: 1.4,
-                    transition: "opacity 0.35s ease, font-size 0.25s ease, font-weight 0.25s ease",
-                    cursor: "default",
+                    fontSize: "1.9rem",
+                    lineHeight: 1.25,
+                    letterSpacing: "-0.01em",
+                    textAlign: "left",
+                    transformOrigin: "left center",
+                    transition:
+                      "opacity 0.5s ease, filter 0.5s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), color 0.4s ease",
+                    cursor: seek ? "pointer" : "default",
                     ...getLineStyle(i),
                   }}
                 >
-                  {/* Active line accent bar */}
-                  {i === activeIndex && (
-                    <span
-                      style={{
-                        display: "inline-block",
-                        width: "3px",
-                        height: "1em",
-                        borderRadius: "2px",
-                        background: "var(--color-accent)",
-                        marginRight: "10px",
-                        verticalAlign: "middle",
-                        flexShrink: 0,
-                      }}
-                    />
-                  )}
                   {line.text}
                 </div>
               ))}
@@ -388,16 +384,17 @@ export function LyricsPanel({ currentTime, audioDuration }: LyricsPanelProps) {
             <div
               style={{
                 whiteSpace: "pre-wrap",
-                fontSize: "15px",
-                lineHeight: 1.85,
-                color: "rgba(255,255,255,0.65)",
+                fontSize: "1.4rem",
+                fontWeight: 700,
+                lineHeight: 1.6,
+                letterSpacing: "-0.01em",
+                color: "rgba(255,255,255,0.75)",
               }}
             >
               {lyricsText}
             </div>
           )}
 
-          {/* Loading but already have a result */}
           {loading && results.length > 0 && !lyricsText && (
             <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.25)" }}>
               Checking more providers…
