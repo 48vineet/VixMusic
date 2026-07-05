@@ -65,7 +65,14 @@ export async function POST(request: NextRequest) {
     const userRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
       headers: { Authorization: `Bearer ${data.access_token}` },
     });
-    const user = await userRes.json() as { name?: string; picture?: string; email?: string };
+    if (!userRes.ok) {
+      console.error(`[Auth/Poll] userinfo ${userRes.status}:`, await userRes.text());
+    }
+    const user = await userRes.json() as { name?: string; picture?: string; email?: string; error?: unknown };
+    if (user.error) {
+      console.error("[Auth/Poll] userinfo error:", user.error);
+    }
+    console.log(`[Auth/Poll] userinfo: name=${user.name} email=${user.email} picture=${user.picture ? "yes" : "no"}`);
 
     const session: YTSession = {
       accessToken: data.access_token,

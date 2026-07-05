@@ -4,7 +4,12 @@ const CLIENT_ID =
   process.env.YOUTUBE_CLIENT_ID ??
   "861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com";
 
-const SCOPE = "https://www.googleapis.com/auth/youtube";
+// youtube scope for music access + profile/email for user info display
+const SCOPE = [
+  "https://www.googleapis.com/auth/youtube",
+  "https://www.googleapis.com/auth/userinfo.profile",
+  "https://www.googleapis.com/auth/userinfo.email",
+].join(" ");
 
 /**
  * POST /api/auth/device-code
