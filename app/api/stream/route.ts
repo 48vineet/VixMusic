@@ -1,23 +1,28 @@
 import { NextResponse } from "next/server";
 
 /**
- * Proxies YouTube audio streams to bypass CORS restrictions.
+ * Proxies YouTube audio streams to the browser.
  *
- * YouTube rate-limits per-IP requests to stream URLs. To minimize requests:
- * - For the initial load (no range or range=bytes=0-), fetch the full content in one request
- *   using a small bounded range that YouTube accepts, then stream it to the browser
- * - For IOS: must use bounded Range (open-ended returns 403)
- * - For ANDROID_VR: supports open Range and no-Range (full file in one shot)
+ * Why this is required:
+ *   1. googlevideo.com URLs are IP-locked to the Vercel function that fetched them.
+ *      Direct browser requests come from a different IP → 403 Forbidden.
+ *   2. YouTube requires the correct User-Agent for each client type or it returns 403.
+ *   3. Range requests must be forwarded so the browser can seek.
  *
- * Key insight: YouTube counts each fetch() as a separate request against rate limits.
- * We minimize total requests by fetching the largest chunk possible per call.
+ * Vercel limits:
+ *   - Serverless function response body: 4.5 MB (Hobby) / unlimited (Pro streaming)
+ *   - We stream the response body directly without buffering to avoid the limit.
  */
 
-const IOS_MAX_CHUNK = 1048576; // 1MB — max YouTube allows for IOS per request
+export const dynamic = "force-dynamic";
+
+// IOS: bounded range required — YouTube returns 403 on open-ended ranges for IOS URLs
+const IOS_MAX_CHUNK = 1_048_576; // 1 MB
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const url = searchParams.get("url");
+  const clientParam = searchParams.get("client") ?? "";
 
   if (!url) {
     return NextResponse.json({ error: "url is required" }, { status: 400 });
@@ -25,13 +30,13 @@ export async function GET(request: Request) {
 
   try {
     const streamUrl = new URL(url);
-    const clientParam = streamUrl.searchParams.get("c") ?? "";
+    // clen is the total file size — YouTube includes it in the URL params
     const clen = streamUrl.searchParams.get("clen");
     const totalSize = clen ? parseInt(clen, 10) : undefined;
 
-    const { userAgent, origin, referer, isIOS } = resolveClientProfile(clientParam);
+    const { userAgent, isIOS } = resolveClientProfile(clientParam);
 
-    // Parse incoming Range header from browser
+    // Parse incoming Range header from the browser's <audio> element
     const rangeHeader = request.headers.get("range");
     let rangeStart = 0;
     let rangeEnd: number | undefined;
@@ -44,17 +49,15 @@ export async function GET(request: Request) {
       }
     }
 
-    // Build outgoing headers
+    // Build outgoing request headers
     const outHeaders: Record<string, string> = {
       "User-Agent": userAgent,
       "Accept": "*/*",
       "Accept-Encoding": "identity",
     };
-    if (origin) outHeaders["Origin"] = origin;
-    if (referer) outHeaders["Referer"] = referer;
 
     if (isIOS) {
-      // IOS: Must send bounded range. Cap at IOS_MAX_CHUNK.
+      // IOS: must send a bounded range — cap at IOS_MAX_CHUNK per request
       const effectiveEnd = rangeEnd !== undefined
         ? Math.min(rangeEnd, rangeStart + IOS_MAX_CHUNK - 1)
         : rangeStart + IOS_MAX_CHUNK - 1;
@@ -62,34 +65,38 @@ export async function GET(request: Request) {
       outHeaders["Range"] = `bytes=${rangeStart}-${cappedEnd}`;
       rangeEnd = cappedEnd;
     } else {
-      // ANDROID_VR / others: pass range through (supports open ranges)
+      // ANDROID_VR and others support open-ended ranges
       if (rangeHeader) {
         outHeaders["Range"] = rangeHeader;
       }
-      // No range = full file download (200 OK)
+      // No Range header → fetch full file (YouTube responds with 200)
     }
 
-    const response = await fetch(url, { headers: outHeaders, redirect: "follow" });
+    const upstream = await fetch(url, {
+      headers: outHeaders,
+      redirect: "follow",
+      // @ts-expect-error — Node 18+ fetch supports duplex for streaming
+      duplex: "half",
+    });
 
-    if (!response.ok && response.status !== 206) {
-      console.error(`[Stream] ${response.status} for c=${clientParam} range=${outHeaders["Range"] ?? "none"}`);
-      return new NextResponse(`Stream unavailable (${response.status})`, { status: response.status });
+    if (!upstream.ok && upstream.status !== 206) {
+      console.error(`[Stream] upstream ${upstream.status} for client=${clientParam} range=${outHeaders["Range"] ?? "none"}`);
+      return new NextResponse(`Stream unavailable (${upstream.status})`, { status: upstream.status });
     }
 
-    // Build response headers for the browser
+    // Forward response headers to the browser
     const resHeaders = new Headers();
 
-    const contentType = response.headers.get("content-type");
+    const contentType = upstream.headers.get("content-type");
     if (contentType) resHeaders.set("Content-Type", contentType);
 
-    const contentLength = response.headers.get("content-length");
+    const contentLength = upstream.headers.get("content-length");
     if (contentLength) resHeaders.set("Content-Length", contentLength);
 
-    const contentRange = response.headers.get("content-range");
+    const contentRange = upstream.headers.get("content-range");
     if (contentRange) {
       resHeaders.set("Content-Range", contentRange);
-    } else if (isIOS && totalSize && rangeEnd !== undefined) {
-      // Construct Content-Range for IOS bounded responses
+    } else if (isIOS && totalSize !== undefined && rangeEnd !== undefined) {
       resHeaders.set("Content-Range", `bytes ${rangeStart}-${rangeEnd}/${totalSize}`);
     }
 
@@ -97,60 +104,48 @@ export async function GET(request: Request) {
     resHeaders.set("Access-Control-Allow-Origin", "*");
     resHeaders.set("Cache-Control", "public, max-age=300");
 
-    const status = response.status === 206 || (isIOS && rangeEnd !== undefined) ? 206 : 200;
+    const status = upstream.status === 206 || (isIOS && rangeEnd !== undefined) ? 206 : 200;
 
-    return new NextResponse(response.body, { status, headers: resHeaders });
+    // Stream the body directly — do NOT buffer — avoids Vercel 4.5MB response limit
+    return new NextResponse(upstream.body, { status, headers: resHeaders });
   } catch (error) {
     console.error("[Stream] Proxy error:", error);
     return new NextResponse("Stream proxy failed", { status: 502 });
   }
 }
 
-function resolveClientProfile(clientParam: string) {
-  if (clientParam.includes("ANDROID_VR") || clientParam === "28") {
+// ── Client profile resolution ─────────────────────────────────────────────────
+
+function resolveClientProfile(clientParam: string): { userAgent: string; isIOS: boolean } {
+  const c = clientParam.toUpperCase();
+
+  if (c.includes("ANDROID_VR")) {
     return {
       userAgent: "com.google.android.apps.youtube.vr.oculus/1.37 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
-      origin: undefined,
-      referer: undefined,
       isIOS: false,
     };
   }
-  if (clientParam.includes("IOS")) {
+  if (c.includes("IOS")) {
     return {
-      userAgent: "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)",
-      origin: undefined,
-      referer: undefined,
+      userAgent: "com.google.ios.youtube/20.49.4 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)",
       isIOS: true,
     };
   }
-  if (clientParam.includes("ANDROID")) {
+  if (c.includes("ANDROID")) {
     return {
       userAgent: "com.google.android.youtube/20.49.37 (Linux; U; Android 14; en_US; Pixel 8 Pro)",
-      origin: undefined,
-      referer: undefined,
       isIOS: false,
     };
   }
-  if (clientParam.includes("WEB_REMIX")) {
+  if (c.includes("WEB_REMIX")) {
     return {
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      origin: "https://music.youtube.com",
-      referer: "https://music.youtube.com/",
       isIOS: false,
     };
   }
-  if (clientParam.includes("WEB")) {
-    return {
-      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      origin: "https://www.youtube.com",
-      referer: "https://www.youtube.com/",
-      isIOS: false,
-    };
-  }
+  // Default: generic browser UA
   return {
-    userAgent: "Mozilla/5.0 (CrKey armv7l 1.5.44178) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    origin: "https://www.youtube.com",
-    referer: "https://www.youtube.com/",
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     isIOS: false,
   };
 }

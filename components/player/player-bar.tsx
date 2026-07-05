@@ -185,8 +185,10 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
 
   const liked = likedIds.has(currentTrack.videoId);
 
-  // Show the lyrics panel only when loading or when at least one result exists
-  const hasLyrics = (lyricsData?.loading ?? false) || (lyricsData?.results?.length ?? 0) > 0;
+  // Show the lyrics panel only when at least one result has actually arrived.
+  // While loading we keep the player centred — no layout shift until lyrics land.
+  const hasLyrics = (lyricsData?.results?.length ?? 0) > 0;
+  const lyricsLoading = lyricsData?.loading ?? false;
 
   return (
     <div className="fixed inset-0 z-30 overflow-hidden bg-[var(--color-background)]">
@@ -287,10 +289,19 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
           </div>
         </div>
 
-        {/* Right — lyrics dominate the stage (hidden when no lyrics) */}
+        {/* Right — lyrics panel; hidden until at least one provider returns results */}
         {hasLyrics && (
           <div className="flex min-h-0 flex-1 flex-col md:h-full md:py-4">
             <LyricsPanel currentTime={currentTime} audioDuration={duration} seek={seek} />
+          </div>
+        )}
+
+        {/* Loading pill — shown centered below controls while still fetching and no lyrics yet */}
+        {!hasLyrics && lyricsLoading && (
+          <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2">
+            <span className="rounded-full border border-white/10 bg-black/30 px-4 py-1.5 text-xs text-white/35 backdrop-blur-md">
+              Searching for lyrics…
+            </span>
           </div>
         )}
       </div>

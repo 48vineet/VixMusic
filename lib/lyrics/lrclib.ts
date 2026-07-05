@@ -32,44 +32,64 @@ export interface LrcLibResult {
  * Duration-aware: among returned results, picks the one whose duration is closest to
  * our track (within 10 s tolerance) — prevents returning a cover/remix of the same title.
  */
+async function searchLrcLib(
+  title: string,
+  artist: string | null,
+  duration: number,
+  album?: string,
+): Promise<string | null> {
+  const params = new URLSearchParams({ track_name: title });
+  if (artist) params.set("artist_name", artist);
+  if (album) params.set("album_name", album);
+
+  const res = await fetch(`${LRCLIB_BASE_URL}/api/search?${params}`, {
+    headers: { "User-Agent": "ArchiveTune/1.0 (https://archivetune.app)" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return null;
+  const results: LrcLibResult[] = await res.json();
+  if (results.length === 0) return null;
+
+  // Duration-based selection: prefer the result whose duration is closest to ours
+  // and within 10 s — avoids returning a cover/remix with the same title.
+  let candidates = results.filter((r) => r.syncedLyrics || r.plainLyrics);
+  if (!candidates.length) return null;
+
+  if (duration > 0) {
+    const withDur = candidates.filter((r) => typeof r.duration === "number" && r.duration > 0);
+    if (withDur.length) {
+      withDur.sort((a, b) => Math.abs((a.duration ?? 0) - duration) - Math.abs((b.duration ?? 0) - duration));
+      if (Math.abs((withDur[0].duration ?? 0) - duration) <= 10) {
+        candidates = withDur;
+      }
+    }
+  }
+
+  const best = candidates.find((r) => r.syncedLyrics) ?? candidates[0];
+  return best?.syncedLyrics ?? best?.plainLyrics ?? null;
+}
+
+/**
+ * Query LrcLib with artist first; if nothing found and artist was provided,
+ * retry with title-only — handles Indian/Bollywood songs where the YouTube
+ * "artist" is a channel/label (T-Series) that doesn't match LrcLib metadata.
+ */
 async function queryLyrics(
   title: string,
   artist: string,
   duration: number,
   album?: string,
 ): Promise<string | null> {
-  const params = new URLSearchParams({
-    track_name: title,
-    artist_name: artist,
-  });
-  if (album) params.set("album_name", album);
-
   try {
-    const res = await fetch(`${LRCLIB_BASE_URL}/api/search?${params}`, {
-      headers: { "User-Agent": "ArchiveTune/1.0 (https://archivetune.app)" },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const results: LrcLibResult[] = await res.json();
-    if (results.length === 0) return null;
+    // Pass 1: with artist
+    const result = await searchLrcLib(title, artist || null, duration, album);
+    if (result) return result;
 
-    // Duration-based selection: among candidates, prefer the result whose duration is
-    // closest to our track and within 10 s — avoids returning a cover with the same title.
-    let candidates = results.filter((r) => r.syncedLyrics || r.plainLyrics);
-    if (!candidates.length) return null;
-
-    if (duration > 0) {
-      const withDur = candidates.filter((r) => typeof r.duration === "number" && r.duration > 0);
-      if (withDur.length) {
-        withDur.sort((a, b) => Math.abs((a.duration ?? 0) - duration) - Math.abs((b.duration ?? 0) - duration));
-        if (Math.abs((withDur[0].duration ?? 0) - duration) <= 10) {
-          candidates = withDur;
-        }
-      }
+    // Pass 2: title-only — only when artist was provided and Pass 1 returned nothing
+    if (artist) {
+      return await searchLrcLib(title, null, duration, album);
     }
-
-    const best = candidates.find((r) => r.syncedLyrics) ?? candidates[0];
-    return best?.syncedLyrics ?? best?.plainLyrics ?? null;
+    return null;
   } catch {
     return null;
   }

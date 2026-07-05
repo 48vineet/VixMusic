@@ -268,17 +268,17 @@ export function useAudioPlayer() {
 
       // Determine streaming strategy based on client that generated the URL
       const streamUrl = payload.stream.url;
-      const clientName = payload.stream.clientName;
+      const clientName = payload.stream.clientName ?? "";
       let finalUrl: string;
 
-      if (clientName === "ANDROID_VR") {
-        // ANDROID_VR URLs work with any UA — load directly from browser (no CORS issue for <audio>)
-        finalUrl = streamUrl;
-      } else if (streamUrl.includes("googlevideo.com")) {
-        // IOS and other client URLs need proxy (require specific UA/range handling)
-        finalUrl = `/api/stream?url=${encodeURIComponent(streamUrl)}`;
+      if (streamUrl.includes("googlevideo.com")) {
+        // All googlevideo.com URLs are IP-locked to the server that fetched them.
+        // They MUST be proxied — direct browser fetch will get 403 because the
+        // request comes from a different IP than the Vercel function that got the URL.
+        // Pass clientName so the proxy uses the correct User-Agent for each client.
+        finalUrl = `/api/stream?url=${encodeURIComponent(streamUrl)}&client=${encodeURIComponent(clientName)}`;
       } else {
-        // Non-YouTube URLs (Piped/Invidious) — load directly
+        // HLS manifests, Piped, Invidious — load directly
         finalUrl = streamUrl;
       }
 
