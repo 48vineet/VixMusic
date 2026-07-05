@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { ParsedPlayerResponse } from "@/lib/innertube/types";
 import { PoTokenMinter } from "@/lib/potoken";
+import { incrementFallback, incrementPrimarySuccess } from "@/lib/player/fallback-stats";
 
 /**
  * Player route: Resolves a playable audio stream URL for a given video ID.
@@ -28,14 +29,6 @@ const ANDROID_VR_USER_AGENT =
 
 const WEB_REMIX_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
-
-// ── Fallback tracking (for /api/internal/potoken-status) ─────────────────────
-
-let fallbackCount = 0;
-let primarySuccessCount = 0;
-export function getFallbackStats() {
-  return { fallbackCount, primarySuccessCount };
-}
 
 // ── visitorData singleton ────────────────────────────────────────────────────
 
@@ -262,7 +255,7 @@ export async function GET(request: Request) {
     try {
       const result = await getStreamFromAndroidVR(videoId);
       if (result.stream && result.playabilityStatus === "OK") {
-        primarySuccessCount++;
+        incrementPrimarySuccess();
         console.log(`[Player] ${videoId}: ANDROID_VR OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
         return NextResponse.json(result);
       }
@@ -272,7 +265,7 @@ export async function GET(request: Request) {
     }
 
     // Strategy 2: WEB_REMIX + poToken (metadata — streams are ciphered, not directly usable yet)
-    fallbackCount++;
+    incrementFallback();
     try {
       const result = await getMetadataFromWebRemix(videoId);
       if (result.stream && result.playabilityStatus === "OK") {

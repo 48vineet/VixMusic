@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { PoTokenMinter } from "@/lib/potoken";
-import { getFallbackStats } from "@/app/api/innertube/player/route";
+import { getFallbackStats } from "@/lib/player/fallback-stats";
 
 /**
  * Health & observability endpoint for the poToken system.
