@@ -6,6 +6,8 @@ import { PlayerBar } from "@/components/player/player-bar";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopNav } from "@/components/layout/top-nav";
 import { MobileMenuProvider } from "@/components/layout/mobile-menu-context";
+import { LoginModalProvider } from "@/components/auth/login-modal-context";
+import { LoginModal } from "@/components/auth/login-modal";
 
 import "./globals.css";
 
@@ -30,20 +32,23 @@ export default function RootLayout({
       className={`${inter.variable} h-full antialiased`}
     >
       <body className="h-full bg-[var(--color-background)] text-[var(--color-foreground)]">
-        <MobileMenuProvider>
-          <div className="flex h-screen flex-col">
-            <div className="flex min-h-0 flex-1">
-              <Sidebar />
-              <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-                <Suspense fallback={null}>
-                  <TopNav />
-                </Suspense>
-                <main className="flex-1 px-4 py-6 pb-28 md:px-6">{children}</main>
+        <LoginModalProvider>
+          <MobileMenuProvider>
+            <div className="flex h-screen flex-col">
+              <div className="flex min-h-0 flex-1">
+                <Sidebar />
+                <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+                  <Suspense fallback={null}>
+                    <TopNav />
+                  </Suspense>
+                  <main className="flex-1 px-4 py-6 pb-28 md:px-6">{children}</main>
+                </div>
               </div>
+              <PlayerBar />
             </div>
-            <PlayerBar />
-          </div>
-        </MobileMenuProvider>
+            <LoginModal />
+          </MobileMenuProvider>
+        </LoginModalProvider>
       </body>
     </html>
   );
