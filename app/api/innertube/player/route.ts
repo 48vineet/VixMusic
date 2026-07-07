@@ -4,47 +4,41 @@ import { incrementFallback, incrementPrimarySuccess } from "@/lib/player/fallbac
 import { getAccessToken } from "@/lib/auth/session";
 
 /**
- * Player route: Resolves a playable audio stream URL for a given video ID.
+ * Player route — stream URL resolution.
  *
- * OAuth token compatibility matrix:
- *   The app uses the YouTube TV OAuth client (861556708454-...).
- *   Tokens from this client are accepted by YouTube InnerTube ONLY when paired
- *   with WEB-family client contexts. Sending them with ANDROID/IOS contexts
- *   returns HTTP 400 Bad Request.
+ * The app uses YouTube's TV device-code OAuth client (861556708454-...).
+ * Tokens from this client work ONLY with TVHTML5-family InnerTube contexts.
+ * WEB_REMIX returns 400. ANDROID/IOS return 400 or LOGIN_REQUIRED.
  *
- * Strategy when OAuth token is available (logged-in user or server token):
- *   1. WEB_REMIX  — YouTube Music web client, works perfectly with TV OAuth token.
- *   2. TVHTML5_SIMPLY_EMBEDDED — TV embed, also web-family, no poToken needed.
+ * Strategy with OAuth token (logged-in user or YOUTUBE_SERVER_TOKEN env var):
+ *   1. TVHTML5  — the correct client for TV OAuth tokens. Returns direct streams.
+ *   2. TVHTML5_SIMPLY_EMBEDDED — embed variant, also accepts the TV token.
  *
- * Strategy without OAuth token (unauthenticated, no env token):
- *   1. TVHTML5_SIMPLY_EMBEDDED — embed client, works from many datacenter IPs.
- *   2. ANDROID  — direct stream URLs, no token needed.
- *   3. ANDROID_VR + visitorData
- *   4. ANDROID_MUSIC
- *   5. IOS (HLS)
+ * Strategy without OAuth token (unauthenticated, no server token configured):
+ *   3. TVHTML5_SIMPLY_EMBEDDED — works from some datacenter IPs unauthenticated.
+ *   4. ANDROID  — direct stream URLs without token on non-blocked IPs.
+ *   5. ANDROID_VR + visitorData
+ *   6. ANDROID_MUSIC
+ *   7. IOS (HLS last resort)
  */
 
 // ── Per-client config ─────────────────────────────────────────────────────────
 
 const CLIENTS = {
-  WEB_REMIX: {
+  TVHTML5: {
     context: {
-      clientName: "WEB_REMIX",
-      clientVersion: "1.20260213.01.00",
-      hl: "en",
-      gl: "US",
+      clientName: "TVHTML5",
+      clientVersion: "7.20250115.10.00",
     },
     headers: {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      "X-YouTube-Client-Name": "67",
-      "X-YouTube-Client-Version": "1.20260213.01.00",
-      "Origin": "https://music.youtube.com",
-      "Referer": "https://music.youtube.com/",
+      "User-Agent": "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "X-YouTube-Client-Name": "7",
+      "X-YouTube-Client-Version": "7.20250115.10.00",
+      "Origin": "https://www.youtube.com",
+      "Referer": "https://www.youtube.com/",
     },
-    endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
+    endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
-    /** Requires OAuth token — returns 403 without one on datacenter IPs */
-    requiresAuth: true,
   },
 
   TVHTML5_SIMPLY_EMBEDDED: {
@@ -56,13 +50,13 @@ const CLIENTS = {
       "User-Agent": "Mozilla/5.0 (CrKey armv7l 1.5.44178) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "X-YouTube-Client-Name": "85",
       "X-YouTube-Client-Version": "2.0",
+      "Origin": "https://www.youtube.com",
+      "Referer": "https://www.youtube.com/",
     },
     endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {
-      /** thirdParty.embedUrl tells YT this is a legitimate embed request */
       thirdParty: { embedUrl: "https://www.youtube.com/embed/" },
     },
-    requiresAuth: false,
   },
 
   ANDROID: {
@@ -82,7 +76,6 @@ const CLIENTS = {
     },
     endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
-    requiresAuth: false,
   },
 
   ANDROID_VR: {
@@ -102,8 +95,6 @@ const CLIENTS = {
     },
     endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
-    needsVisitorData: true,
-    requiresAuth: false,
   },
 
   ANDROID_MUSIC: {
@@ -123,7 +114,6 @@ const CLIENTS = {
     },
     endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
-    requiresAuth: false,
   },
 
   IOS: {
@@ -141,21 +131,24 @@ const CLIENTS = {
     },
     endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
-    requiresAuth: false,
   },
 } as const;
+
+// ── TV-family clients that accept the TV OAuth token ─────────────────────────
+// clientId 7 (TVHTML5) and clientId 85 (TVHTML5_SIMPLY_EMBEDDED) are issued
+// under the same TV OAuth client and accept Bearer tokens from it.
+const TV_OAUTH_CLIENTS = new Set<keyof typeof CLIENTS>(["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"]);
 
 // ── visitorData cache ─────────────────────────────────────────────────────────
 
 let _cachedVisitorData: string | null = null;
 let _visitorDataExpiresAt = 0;
-const VISITOR_DATA_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
+const VISITOR_DATA_TTL_MS = 4 * 60 * 60 * 1000;
 
 async function getVisitorData(): Promise<string> {
   if (_cachedVisitorData && Date.now() < _visitorDataExpiresAt) {
     return _cachedVisitorData;
   }
-
   try {
     const res = await fetch(
       "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
@@ -178,17 +171,14 @@ async function getVisitorData(): Promise<string> {
       _visitorDataExpiresAt = Date.now() + VISITOR_DATA_TTL_MS;
       return vd;
     }
-  } catch {
-    // fall through
-  }
-
+  } catch { /* fall through */ }
   return "";
 }
 
-// ── Server-side OAuth token (for unauthenticated visitors on datacenter IPs) ──
-//
-// Set YOUTUBE_SERVER_TOKEN=<refresh_token> in your Vercel environment variables.
-// This token will be used when no user is logged in.
+// ── Server-side OAuth token ───────────────────────────────────────────────────
+// Set YOUTUBE_SERVER_TOKEN=<refresh_token> in Vercel env vars.
+// Get the refresh_token by logging in once through the app and reading the
+// session (temporarily log it), or use the /api/auth/poll response.
 
 let _serverAccessToken: string | null = null;
 let _serverTokenExpiresAt = 0;
@@ -196,11 +186,9 @@ let _serverTokenExpiresAt = 0;
 async function getServerToken(): Promise<string | null> {
   const refreshToken = process.env.YOUTUBE_SERVER_TOKEN;
   if (!refreshToken) return null;
-
   if (_serverAccessToken && Date.now() < _serverTokenExpiresAt - 60_000) {
     return _serverAccessToken;
   }
-
   try {
     const res = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -213,15 +201,9 @@ async function getServerToken(): Promise<string | null> {
       }),
       signal: AbortSignal.timeout(8_000),
     });
-
-    if (!res.ok) {
-      console.error(`[Player] Server token refresh failed: ${res.status}`);
-      return null;
-    }
-
+    if (!res.ok) { console.error(`[Player] Server token refresh HTTP ${res.status}`); return null; }
     const data = await res.json() as { access_token?: string; expires_in?: number };
     if (!data.access_token) return null;
-
     _serverAccessToken = data.access_token;
     _serverTokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
     console.log("[Player] Server OAuth token refreshed");
@@ -316,12 +298,9 @@ async function fetchPlayer(
 
   if (visitorData) reqHeaders["X-Goog-Visitor-Id"] = visitorData;
 
-  // Only attach the OAuth token to WEB-family clients.
-  // The TV OAuth client token (861556708454-...) is ONLY compatible with
-  // WEB-family InnerTube contexts. Sending it with ANDROID/IOS contexts
-  // returns HTTP 400.
-  const isWebFamily = cfg.requiresAuth || clientKey === "TVHTML5_SIMPLY_EMBEDDED";
-  if (accessToken && isWebFamily) {
+  // Attach the OAuth token ONLY to TV-family clients — that is what the
+  // TV device-code OAuth client (861556708454-...) is authorised for.
+  if (accessToken && TV_OAUTH_CLIENTS.has(clientKey)) {
     reqHeaders["Authorization"] = `Bearer ${accessToken}`;
     reqHeaders["X-Goog-AuthUser"] = "0";
   }
@@ -355,93 +334,89 @@ export async function GET(request: Request) {
     if (accessToken) {
       console.log(`[Player] ${videoId}: using ${userToken ? "user" : "server"} OAuth token`);
     } else {
-      console.warn(`[Player] ${videoId}: no OAuth token — unauthenticated path`);
+      console.warn(`[Player] ${videoId}: no OAuth token — set YOUTUBE_SERVER_TOKEN in Vercel env vars`);
     }
 
-    // ── With OAuth token: WEB_REMIX first (TV OAuth token is WEB-compatible) ──
+    // ── Authenticated path: TV OAuth token + TVHTML5 clients ─────────────────
     if (accessToken) {
+      // Strategy 1: TVHTML5 — the correct client for the TV device-code OAuth token
       try {
-        const result = await fetchPlayer(videoId, "WEB_REMIX", { accessToken });
+        const result = await fetchPlayer(videoId, "TVHTML5", { accessToken });
         if (result.stream && result.playabilityStatus === "OK") {
           incrementPrimarySuccess();
-          console.log(`[Player] ${videoId}: WEB_REMIX OK — "${result.song.title}" (${result.stream.bitrate ?? "HLS"}bps)`);
+          console.log(`[Player] ${videoId}: TVHTML5 OK — "${result.song.title}" (${result.stream.bitrate ?? "HLS"}bps)`);
           return NextResponse.json(result);
         }
-        console.warn(`[Player] ${videoId}: WEB_REMIX status=${result.playabilityStatus}, trying TVHTML5_SIMPLY_EMBEDDED`);
+        console.warn(`[Player] ${videoId}: TVHTML5 status=${result.playabilityStatus}`);
       } catch (err) {
-        console.warn(`[Player] ${videoId}: WEB_REMIX failed: ${err instanceof Error ? err.message : err}`);
+        console.warn(`[Player] ${videoId}: TVHTML5 failed: ${err instanceof Error ? err.message : err}`);
       }
 
-      // TVHTML5_SIMPLY_EMBEDDED also accepts web-family tokens
+      // Strategy 2: TVHTML5_SIMPLY_EMBEDDED with token
       try {
         const result = await fetchPlayer(videoId, "TVHTML5_SIMPLY_EMBEDDED", { accessToken });
         if (result.stream && result.playabilityStatus === "OK") {
-          console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED OK — "${result.song.title}" (${result.stream.bitrate ?? "HLS"}bps)`);
+          console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (auth) OK — "${result.song.title}"`);
           return NextResponse.json(result);
         }
-        console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED status=${result.playabilityStatus}`);
+        console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (auth) status=${result.playabilityStatus}`);
       } catch (err) {
-        console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED failed: ${err instanceof Error ? err.message : err}`);
+        console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (auth) failed: ${err instanceof Error ? err.message : err}`);
       }
     }
 
-    // ── Without OAuth token (or as final fallback): unauthenticated clients ───
+    // ── Unauthenticated fallback path ─────────────────────────────────────────
     incrementFallback();
 
-    // Strategy: TVHTML5_SIMPLY_EMBEDDED (no token)
     try {
       const result = await fetchPlayer(videoId, "TVHTML5_SIMPLY_EMBEDDED");
       if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) OK — "${result.song.title}"`);
+        console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) OK`);
         return NextResponse.json(result);
       }
-      console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) status=${result.playabilityStatus}, trying ANDROID`);
+      console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) status=${result.playabilityStatus}`);
     } catch (err) {
       console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) failed: ${err instanceof Error ? err.message : err}`);
     }
 
-    // Strategy: ANDROID (no token)
     try {
       const result = await fetchPlayer(videoId, "ANDROID");
       if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: ANDROID OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
+        console.log(`[Player] ${videoId}: ANDROID OK`);
         return NextResponse.json(result);
       }
-      console.warn(`[Player] ${videoId}: ANDROID status=${result.playabilityStatus}, trying ANDROID_VR`);
+      console.warn(`[Player] ${videoId}: ANDROID status=${result.playabilityStatus}`);
     } catch (err) {
       console.warn(`[Player] ${videoId}: ANDROID failed: ${err instanceof Error ? err.message : err}`);
     }
 
-    // Strategy: ANDROID_VR + visitorData (no token)
     try {
       const visitorData = await getVisitorData().catch(() => "");
       const result = await fetchPlayer(videoId, "ANDROID_VR", { visitorData: visitorData || undefined });
       if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: ANDROID_VR OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
+        console.log(`[Player] ${videoId}: ANDROID_VR OK`);
         return NextResponse.json(result);
       }
-      console.warn(`[Player] ${videoId}: ANDROID_VR status=${result.playabilityStatus}, trying ANDROID_MUSIC`);
+      console.warn(`[Player] ${videoId}: ANDROID_VR status=${result.playabilityStatus}`);
     } catch (err) {
       console.warn(`[Player] ${videoId}: ANDROID_VR failed: ${err instanceof Error ? err.message : err}`);
     }
 
-    // Strategy: ANDROID_MUSIC (no token)
     try {
       const result = await fetchPlayer(videoId, "ANDROID_MUSIC");
       if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: ANDROID_MUSIC OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
+        console.log(`[Player] ${videoId}: ANDROID_MUSIC OK`);
         return NextResponse.json(result);
       }
-      console.warn(`[Player] ${videoId}: ANDROID_MUSIC status=${result.playabilityStatus}, trying IOS`);
+      console.warn(`[Player] ${videoId}: ANDROID_MUSIC status=${result.playabilityStatus}`);
     } catch (err) {
       console.warn(`[Player] ${videoId}: ANDROID_MUSIC failed: ${err instanceof Error ? err.message : err}`);
     }
 
-    // Strategy: IOS HLS (no token, last resort)
     try {
       const result = await fetchPlayer(videoId, "IOS");
       if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: IOS OK — "${result.song.title}" (HLS)`);
+        console.log(`[Player] ${videoId}: IOS OK (HLS)`);
         return NextResponse.json(result);
       }
       console.warn(`[Player] ${videoId}: IOS status=${result.playabilityStatus}`);
@@ -456,7 +431,7 @@ export async function GET(request: Request) {
       error: "All player strategies failed",
     });
   } catch (error) {
-    console.error(`[Player] All strategies failed for ${videoId}:`, error);
+    console.error(`[Player] Unhandled error for ${videoId}:`, error);
     return NextResponse.json({
       song: { id: videoId, videoId, title: "Error", artists: [], duration: "0" },
       stream: null,
