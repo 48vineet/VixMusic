@@ -8,7 +8,6 @@ import {
   INNERTUBE_ENDPOINTS,
   YOUTUBEI_BASE_URL,
 } from "@/lib/innertube/constants";
-import { getAccessToken } from "@/lib/auth/session";
 import type {
   BrowseResponse,
   NextResponse,
@@ -88,9 +87,6 @@ export class InnerTube {
     const candidates = client ? [client] : FALLBACK_CLIENTS;
     let lastError: Error | null = null;
 
-    // Attach the YouTube OAuth token if the user is logged in
-    const accessToken = await getAccessToken().catch(() => null);
-
     for (const candidate of candidates) {
       try {
         const baseUrl = candidate.baseUrl ?? YOUTUBEI_BASE_URL;
@@ -107,9 +103,6 @@ export class InnerTube {
           "x-youtube-client-version": candidate.clientVersion,
           "x-goog-visitor-id": this.authState.visitorData ?? DEFAULT_VISITOR_DATA,
         };
-        if (accessToken) {
-          headers["Authorization"] = `Bearer ${accessToken}`;
-        }
         const response = await fetch(`${baseUrl}${endpoint}?key=${DEFAULT_API_KEY}`, {
           method: "POST",
           headers,

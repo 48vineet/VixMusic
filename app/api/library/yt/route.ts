@@ -5,120 +5,206 @@ import type { Song } from "@/lib/models/types";
 /**
  * GET /api/library/yt?type=liked|history
  *
- * Uses the YouTube Data API v3 (not InnerTube) because:
- *   - InnerTube FEmusic_* browse IDs require undocumented client params that
- *     differ between clients and return 400 INVALID_ARGUMENT with OAuth tokens.
- *   - The Data API v3 is the official OAuth-authenticated API, and we already
- *     have the `https://www.googleapis.com/auth/youtube` scope from login.
+ * Uses InnerTube (not the YouTube Data API v3) so no Google Cloud Console
+ * setup or API key is needed. Uses the WEB_REMIX client with the user's
+ * OAuth token — the same approach as the player route.
  *
- * Endpoints used:
- *   Liked songs  → videos.list  myRating=like  (videoCategoryId=10 = Music)
- *   History      → Data API has no history endpoint — falls back to local only.
+ * Liked songs  → browseId "FEmusic_liked_videos"
+ * History      → no InnerTube endpoint available, returns empty (local history used)
  */
 
-const DATA_API_BASE = "https://www.googleapis.com/youtube/v3";
+const INNERTUBE_BROWSE = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false";
 
-// ── Data API helpers ──────────────────────────────────────────────────────────
+const WEB_REMIX_HEADERS = {
+  "Content-Type": "application/json",
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "X-YouTube-Client-Name": "67",
+  "X-YouTube-Client-Version": "1.20260213.01.00",
+  "Origin": "https://music.youtube.com",
+  "Referer": "https://music.youtube.com/",
+};
 
-interface DataAPIVideoItem {
-  id: string;
-  snippet?: {
-    title?: string;
-    channelTitle?: string;
-    thumbnails?: {
-      medium?: { url?: string };
-      high?: { url?: string };
-      maxres?: { url?: string };
-    };
-    categoryId?: string;
+function buildBrowseBody(browseId: string, continuation?: string) {
+  const base: Record<string, unknown> = {
+    context: {
+      client: {
+        clientName: "WEB_REMIX",
+        clientVersion: "1.20260213.01.00",
+        hl: "en",
+        gl: "US",
+      },
+    },
   };
-  contentDetails?: {
-    duration?: string; // ISO 8601, e.g. "PT3M45S"
-  };
+  if (continuation) {
+    base.continuation = continuation;
+  } else {
+    base.browseId = browseId;
+  }
+  return base;
 }
 
-interface DataAPIResponse {
-  items?: DataAPIVideoItem[];
-  nextPageToken?: string;
-  error?: { message?: string };
+// ── InnerTube response parsers ────────────────────────────────────────────────
+
+type AnyObj = Record<string, unknown>;
+
+function getText(obj: unknown): string {
+  if (!obj || typeof obj !== "object") return "";
+  const o = obj as AnyObj;
+  if (typeof o.simpleText === "string") return o.simpleText;
+  const runs = o.runs;
+  if (Array.isArray(runs)) {
+    return (runs as AnyObj[]).map((r) => r.text ?? "").join("");
+  }
+  return "";
 }
 
-/** Convert ISO 8601 duration (PT3M45S) to M:SS string */
-function parseDuration(iso: string | undefined): string | undefined {
-  if (!iso) return undefined;
-  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  if (!m) return undefined;
-  const h = parseInt(m[1] ?? "0", 10);
-  const min = parseInt(m[2] ?? "0", 10);
-  const sec = parseInt(m[3] ?? "0", 10);
-  const totalMin = h * 60 + min;
-  return `${totalMin}:${sec.toString().padStart(2, "0")}`;
+function getThumbnail(obj: unknown): string | undefined {
+  if (!obj || typeof obj !== "object") return undefined;
+  const o = obj as AnyObj;
+  // musicThumbnailRenderer > thumbnail > thumbnails[]
+  const mtr = o.musicThumbnailRenderer as AnyObj | undefined;
+  const thumbs = (mtr?.thumbnail as AnyObj | undefined)?.thumbnails;
+  if (Array.isArray(thumbs) && thumbs.length > 0) {
+    // pick highest resolution
+    return (thumbs[thumbs.length - 1] as AnyObj).url as string | undefined;
+  }
+  return undefined;
 }
 
-function videoItemToSong(item: DataAPIVideoItem): Song | null {
-  if (!item.id || !item.snippet?.title) return null;
-  const thumb = item.snippet.thumbnails;
-  const thumbnailUrl =
-    thumb?.maxres?.url ?? thumb?.high?.url ?? thumb?.medium?.url;
+function parseMusicResponsiveListItem(renderer: AnyObj): Song | null {
+  // Try all known locations where videoId can appear
+  const fromPlaylistData = (renderer.playlistItemData as AnyObj | undefined)?.videoId as string | undefined;
+  const fromNavEndpoint = ((renderer.navigationEndpoint as AnyObj | undefined)?.watchEndpoint as AnyObj | undefined)?.videoId as string | undefined;
+  const overlay = renderer.overlay as AnyObj | undefined;
+  const overlayRenderer = (overlay?.musicItemThumbnailOverlayRenderer as AnyObj | undefined)?.content as AnyObj | undefined;
+  const playButton = (overlayRenderer?.musicPlayButtonRenderer as AnyObj | undefined)?.playNavigationEndpoint as AnyObj | undefined;
+  const fromOverlay = (playButton?.watchEndpoint as AnyObj | undefined)?.videoId as string | undefined;
+  const vid = fromPlaylistData ?? fromNavEndpoint ?? fromOverlay;
+  if (!vid) return null;
+
+  const flexColumns = renderer.flexColumns as AnyObj[] | undefined;
+  const title = getText(
+    (flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer as AnyObj | undefined)?.text,
+  );
+  if (!title) return null;
+
+  const artistText = getText(
+    (flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer as AnyObj | undefined)?.text,
+  );
+
+  const thumbnail = getThumbnail(renderer.thumbnail);
+
+  // Duration lives in fixedColumns
+  const fixedColumns = renderer.fixedColumns as AnyObj[] | undefined;
+  const durationText = getText(
+    (fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer as AnyObj | undefined)?.text,
+  );
+
   return {
-    id: item.id,
-    videoId: item.id,
-    title: item.snippet.title,
-    artists: item.snippet.channelTitle
-      ? [{ name: item.snippet.channelTitle.replace(/\s*-\s*Topic$/i, "").replace(/\s*-?\s*Vevo$/i, "").trim() }]
-      : [],
-    duration: parseDuration(item.contentDetails?.duration),
-    thumbnailUrl,
+    id: vid,
+    videoId: vid,
+    title,
+    artists: artistText ? [{ name: artistText.split(" • ")[0] ?? artistText }] : [],
+    duration: durationText || undefined,
+    thumbnailUrl: thumbnail,
     explicit: false,
     isMusicVideo: false,
   };
 }
 
-/** Fetch liked videos from YouTube Data API v3 (up to 200) */
-async function fetchLikedSongs(accessToken: string): Promise<Song[]> {
+/** Walk any InnerTube browse response and extract all musicResponsiveListItemRenderer entries */
+function extractSongsFromBrowse(data: AnyObj): { songs: Song[]; continuation: string | undefined } {
   const songs: Song[] = [];
-  let pageToken: string | undefined;
+  let continuation: string | undefined;
 
-  // Fetch up to 4 pages × 50 = 200 liked songs
-  for (let page = 0; page < 4; page++) {
-    const params = new URLSearchParams({
-      part: "snippet,contentDetails",
-      myRating: "like",
-      maxResults: "50",
-      // Note: videoCategoryId filter is intentionally omitted — music videos
-      // are often categorised as 24 (Entertainment) rather than 10 (Music),
-      // so filtering would silently drop valid liked songs.
-    });
-    if (pageToken) params.set("pageToken", pageToken);
+  // Handle continuation response
+  const contContents = data.continuationContents as AnyObj | undefined;
+  if (contContents) {
+    const shelf = contContents.musicPlaylistShelfContinuation as AnyObj | undefined;
+    if (shelf) {
+      for (const item of (shelf.contents as AnyObj[] | undefined) ?? []) {
+        const renderer = item.musicResponsiveListItemRenderer as AnyObj | undefined;
+        if (renderer) {
+          const song = parseMusicResponsiveListItem(renderer);
+          if (song) songs.push(song);
+        }
+      }
+      const cont = (shelf.continuations as AnyObj[] | undefined)?.[0]
+        ?.nextContinuationData as AnyObj | undefined;
+      continuation = cont?.continuation as string | undefined;
+    }
+    return { songs, continuation };
+  }
 
-    const res = await fetch(`${DATA_API_BASE}/videos?${params}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+  // Handle initial browse response — walk the full content tree
+  const tabs = (
+    (data.contents as AnyObj | undefined)
+      ?.singleColumnBrowseResultsRenderer as AnyObj | undefined
+  )?.tabs as AnyObj[] | undefined;
+
+  const tabContent = (tabs?.[0]?.tabRenderer as AnyObj | undefined)
+    ?.content as AnyObj | undefined;
+
+  const sectionList = tabContent?.sectionListRenderer as AnyObj | undefined;
+  const sections = (sectionList?.contents as AnyObj[] | undefined) ?? [];
+
+  for (const section of sections) {
+    const shelf =
+      (section.musicShelfRenderer ?? section.musicPlaylistShelfRenderer) as AnyObj | undefined;
+    if (!shelf) continue;
+
+    for (const item of (shelf.contents as AnyObj[] | undefined) ?? []) {
+      const renderer = item.musicResponsiveListItemRenderer as AnyObj | undefined;
+      if (renderer) {
+        const song = parseMusicResponsiveListItem(renderer);
+        if (song) songs.push(song);
+      }
+    }
+
+    // Continuation token for next page
+    const cont = (shelf.continuations as AnyObj[] | undefined)?.[0]
+      ?.nextContinuationData as AnyObj | undefined;
+    if (cont?.continuation) continuation = cont.continuation as string;
+  }
+
+  return { songs, continuation };
+}
+
+/** Fetch liked songs from YouTube Music via InnerTube browse (up to 5 pages × ~25 = ~125 songs) */
+async function fetchLikedSongsInnerTube(accessToken: string): Promise<Song[]> {
+  const allSongs: Song[] = [];
+  let continuation: string | undefined;
+  const MAX_PAGES = 5;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const body = buildBrowseBody("FEmusic_liked_videos", continuation);
+    const res = await fetch(INNERTUBE_BROWSE, {
+      method: "POST",
+      headers: {
+        ...WEB_REMIX_HEADERS,
+        Authorization: `Bearer ${accessToken}`,
+        "X-Goog-AuthUser": "0",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!res.ok) {
-      console.error(`[Library/YT] liked songs HTTP ${res.status}:`, (await res.text()).slice(0, 200));
+      console.error(`[Library/YT] InnerTube browse ${res.status} on page ${page + 1}`);
       break;
     }
 
-    const data: DataAPIResponse = await res.json();
-    if (data.error) {
-      console.error("[Library/YT] liked songs API error:", data.error.message);
-      break;
-    }
+    const data = await res.json() as AnyObj;
+    const { songs, continuation: nextCont } = extractSongsFromBrowse(data);
 
-    const items = data.items ?? [];
-    for (const item of items) {
-      const song = videoItemToSong(item);
-      if (song) songs.push(song);
-    }
+    allSongs.push(...songs);
+    console.log(`[Library/YT] liked page ${page + 1}: ${songs.length} songs (total ${allSongs.length})`);
 
-    console.log(`[Library/YT] liked page ${page + 1}: ${items.length} items, ${songs.length} total so far`);
-
-    if (!data.nextPageToken || items.length === 0) break;
-    pageToken = data.nextPageToken;
+    if (!nextCont || songs.length === 0) break;
+    continuation = nextCont;
   }
 
-  return songs;
+  return allSongs;
 }
 
 // ── Route handler ─────────────────────────────────────────────────────────────
@@ -132,14 +218,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ songs: [], loggedIn: false });
   }
 
-  // History is not available via the YouTube Data API — return empty so the
-  // library page falls back to local playback history.
+  // History is not available via InnerTube without scraping — fall back to local.
   if (type === "history") {
     return NextResponse.json({ songs: [], loggedIn: true });
   }
 
   try {
-    const songs = await fetchLikedSongs(accessToken);
+    const songs = await fetchLikedSongsInnerTube(accessToken);
     console.log(`[Library/YT] liked songs total: ${songs.length}`);
     return NextResponse.json({ songs, loggedIn: true });
   } catch (err) {

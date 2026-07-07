@@ -10,7 +10,7 @@ type Phase =
   | { type: "error"; message: string };
 
 export function LoginModal() {
-  const { isOpen, close } = useLoginModal();
+  const { isOpen, close, markLoggedIn } = useLoginModal();
   const [phase, setPhase] = useState<Phase>({ type: "loading" });
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -61,11 +61,8 @@ export function LoginModal() {
         const data = await res.json() as { status: string; name?: string; error?: string };
         if (data.status === "ok") {
           setPhase({ type: "success", name: data.name ?? "there" });
-          // Close after a short success flash, then reload so auth state is fresh
-          setTimeout(() => {
-            close();
-            window.location.reload();
-          }, 1500);
+          markLoggedIn(); // update context state immediately — no reload needed
+          setTimeout(() => close(), 1500);
         } else if (data.status === "pending") {
           schedulePoll(deviceCode, interval, expiresAt);
         } else {

@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import type { Album, Artist, Playlist, Song } from "@/lib/models/types";
 import { usePlayerStore } from "@/lib/player/store";
-import { useAuthGuard } from "@/lib/auth/use-auth-guard";
+import { useLoginModal } from "@/components/auth/login-modal-context";
 
 function hexToRgba(hex: string, alpha: number) {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -34,7 +34,7 @@ function Artwork({ src, alt, tileColor }: { src?: string; alt: string; tileColor
 
 export function SongCard({ song, queue }: { song: Song; queue?: Song[] }) {
   const playTrack = usePlayerStore((state) => state.playTrack);
-  const { requireAuth } = useAuthGuard();
+  const { requireAuth } = useLoginModal();
 
   return (
     <button
