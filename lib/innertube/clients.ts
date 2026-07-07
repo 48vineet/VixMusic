@@ -111,18 +111,20 @@ export const DEFAULT_CLIENT = YOUTUBE_CLIENTS.WEB_REMIX;
 
 /**
  * Fallback clients for the PLAYER endpoint (getting stream URLs).
- * Ordered by reliability for ad-free streams:
+ * Ordered by reliability for ad-free streams from datacenter IPs:
  * 1. TVHTML5_SIMPLY_EMBEDDED — most reliable, returns webm/opus, no poToken needed
- * 2. ANDROID_MUSIC — YT Music specific, may work without poToken
- * 3. TVHTML5 — regular TV client
+ * 2. ANDROID — regular Android client, returns direct stream URLs from any IP
+ * 3. ANDROID_MUSIC — YT Music specific, may work without poToken
+ * 4. TVHTML5 — regular TV client
  *
  * NOTE: IOS client returns 403 on stream fetch (URL is IP+session locked).
  * NOTE: WEB_REMIX needs poToken for streams.
  */
 export const PLAYER_FALLBACK_CLIENTS: YouTubeClient[] = [
   YOUTUBE_CLIENTS.TVHTML5_SIMPLY_EMBEDDED,
-  YOUTUBE_CLIENTS.TVHTML5,
+  YOUTUBE_CLIENTS.ANDROID,
   YOUTUBE_CLIENTS.ANDROID_MUSIC,
+  YOUTUBE_CLIENTS.TVHTML5,
 ];
 
 /** Fallback clients for search/browse */

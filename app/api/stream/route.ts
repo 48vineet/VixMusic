@@ -119,9 +119,16 @@ export async function GET(request: Request) {
 function resolveClientProfile(clientParam: string): { userAgent: string; isIOS: boolean } {
   const c = clientParam.toUpperCase();
 
+  // Must be checked before generic ANDROID to avoid wrong match
   if (c.includes("ANDROID_VR")) {
     return {
-      userAgent: "com.google.android.apps.youtube.vr.oculus/1.37 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
+      userAgent: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/112.0.5615.101)",
+      isIOS: false,
+    };
+  }
+  if (c.includes("ANDROID_MUSIC")) {
+    return {
+      userAgent: "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; Pixel 8 Pro)",
       isIOS: false,
     };
   }
@@ -132,20 +139,15 @@ function resolveClientProfile(clientParam: string): { userAgent: string; isIOS: 
     };
   }
   if (c.includes("ANDROID")) {
+    // Covers both ANDROID and ANDROID_VR (already handled above) — generic Android UA
     return {
       userAgent: "com.google.android.youtube/20.49.37 (Linux; U; Android 14; en_US; Pixel 8 Pro)",
       isIOS: false,
     };
   }
-  if (c.includes("WEB_REMIX")) {
-    return {
-      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      isIOS: false,
-    };
-  }
-  // Default: generic browser UA
+  // TVHTML5_SIMPLY_EMBEDDED, WEB_REMIX, WEB, TVHTML5 — all use a browser UA
   return {
-    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    userAgent: "Mozilla/5.0 (CrKey armv7l 1.5.44178) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     isIOS: false,
   };
 }

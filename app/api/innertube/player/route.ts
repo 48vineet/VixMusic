@@ -5,22 +5,116 @@ import { incrementFallback, incrementPrimarySuccess } from "@/lib/player/fallbac
 /**
  * Player route: Resolves a playable audio stream URL for a given video ID.
  *
- * Strategy:
- * 1. ANDROID_VR + visitorData (primary) — direct stream URLs, no signature decipher needed.
- *    Requires visitorData in both the request body context and X-Goog-Visitor-Id header.
- * 2. IOS client (fallback) — returns HLS manifest, works without poToken.
- *
- * WEB_REMIX has been removed — it requires a working PoToken/BotGuard setup which
- * cannot run server-side (BotGuard VM requires real browser signal collection).
+ * Strategy (tried in order, first OK wins):
+ *  1. TVHTML5_SIMPLY_EMBEDDED — the TV embed player. YouTube must serve this
+ *     from any IP (it powers every embedded video on the web). Returns direct
+ *     webm/opus URLs, no poToken or signature decipher needed. Used by yt-dlp.
+ *  2. ANDROID — Regular YouTube Android app. Returns direct stream URLs from
+ *     datacenter IPs without needing visitorData or poToken.
+ *  3. ANDROID_VR + visitorData — tertiary. Direct stream URLs.
+ *  4. ANDROID_MUSIC — YouTube Music Android app client.
+ *  5. IOS — HLS manifest fallback. Last resort.
  */
 
-// ── Client constants ──────────────────────────────────────────────────────────
+// ── Per-client config ─────────────────────────────────────────────────────────
 
-const ANDROID_VR_USER_AGENT =
-  "com.google.android.apps.youtube.vr.oculus/1.37 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)";
+const CLIENTS = {
+  TVHTML5_SIMPLY_EMBEDDED: {
+    /** Inner context sent in the POST body */
+    context: {
+      clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+      clientVersion: "2.0",
+    },
+    /** HTTP headers */
+    headers: {
+      "User-Agent": "Mozilla/5.0 (CrKey armv7l 1.5.44178) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "X-YouTube-Client-Name": "85",
+      "X-YouTube-Client-Version": "2.0",
+    },
+    endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+    /** Extra body fields required by this client */
+    extra: {
+      /** thirdParty.embedUrl tells YT this is a legitimate embed request */
+      thirdParty: { embedUrl: "https://www.youtube.com/embed/" },
+    },
+  },
 
-const IOS_USER_AGENT =
-  "com.google.ios.youtube/20.49.4 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)";
+  ANDROID: {
+    context: {
+      clientName: "ANDROID",
+      clientVersion: "20.49.37",
+      osName: "Android",
+      osVersion: "14",
+      androidSdkVersion: "34",
+      deviceMake: "Google",
+      deviceModel: "Pixel 8 Pro",
+    },
+    headers: {
+      "User-Agent": "com.google.android.youtube/20.49.37 (Linux; U; Android 14; en_US; Pixel 8 Pro)",
+      "X-YouTube-Client-Name": "3",
+      "X-YouTube-Client-Version": "20.49.37",
+    },
+    endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+    extra: {},
+  },
+
+  ANDROID_VR: {
+    context: {
+      clientName: "ANDROID_VR",
+      clientVersion: "1.60.19",
+      osName: "Android",
+      osVersion: "12",
+      deviceMake: "Oculus",
+      deviceModel: "Quest 3",
+      androidSdkVersion: "32",
+    },
+    headers: {
+      "User-Agent": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/112.0.5615.101)",
+      "X-YouTube-Client-Name": "28",
+      "X-YouTube-Client-Version": "1.60.19",
+    },
+    endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+    extra: {},
+    /** Needs a visitorData token */
+    needsVisitorData: true,
+  },
+
+  ANDROID_MUSIC: {
+    context: {
+      clientName: "ANDROID_MUSIC",
+      clientVersion: "7.27.52",
+      androidSdkVersion: "34",
+      osName: "Android",
+      osVersion: "14",
+      deviceMake: "Google",
+      deviceModel: "Pixel 8 Pro",
+    },
+    headers: {
+      "User-Agent": "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; Pixel 8 Pro)",
+      "X-YouTube-Client-Name": "21",
+      "X-YouTube-Client-Version": "7.27.52",
+    },
+    endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
+    extra: {},
+  },
+
+  IOS: {
+    context: {
+      clientName: "IOS",
+      clientVersion: "20.49.4",
+      deviceModel: "iPhone16,2",
+      osName: "iOS",
+      osVersion: "18.2.1",
+    },
+    headers: {
+      "User-Agent": "com.google.ios.youtube/20.49.4 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)",
+      "X-YouTube-Client-Name": "5",
+      "X-YouTube-Client-Version": "20.49.4",
+    },
+    endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+    extra: {},
+  },
+} as const;
 
 // ── visitorData cache ─────────────────────────────────────────────────────────
 
@@ -59,7 +153,8 @@ async function getVisitorData(): Promise<string> {
     // fall through
   }
 
-  throw new Error("Failed to obtain visitorData");
+  // Return empty string — ANDROID_VR will still try without visitorData
+  return "";
 }
 
 // ── Response Parser ───────────────────────────────────────────────────────────
@@ -115,86 +210,46 @@ function parsePlayerResponse(
   };
 }
 
-// ── Strategy 1: ANDROID_VR (primary) ─────────────────────────────────────────
+// ── Generic player fetcher ────────────────────────────────────────────────────
 
-async function getStreamFromAndroidVR(videoId: string): Promise<ParsedPlayerResponse> {
-  const visitorData = await getVisitorData();
+type ClientKey = keyof typeof CLIENTS;
 
-  const body = JSON.stringify({
-    context: {
-      client: {
-        clientName: "ANDROID_VR",
-        clientVersion: "1.37",
-        osName: "Android",
-        osVersion: "12",
-        deviceMake: "Oculus",
-        deviceModel: "Quest 3",
-        androidSdkVersion: "32",
-        visitorData,
-      },
-    },
+async function fetchPlayer(
+  videoId: string,
+  clientKey: ClientKey,
+  visitorData?: string,
+): Promise<ParsedPlayerResponse> {
+  const cfg = CLIENTS[clientKey];
+
+  // Build context — spread base fields, then inject visitorData when present
+  const clientCtx: Record<string, unknown> = { ...cfg.context };
+  if (visitorData) clientCtx.visitorData = visitorData;
+
+  const bodyObj: Record<string, unknown> = {
+    context: { client: clientCtx },
     videoId,
     contentCheckOk: true,
     racyCheckOk: true,
+    // Spread any extra fields the client needs (e.g. embedUrl for TV embed)
+    ...("extra" in cfg ? cfg.extra : {}),
+  };
+
+  const reqHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...cfg.headers,
+  };
+  if (visitorData) reqHeaders["X-Goog-Visitor-Id"] = visitorData;
+
+  const response = await fetch(cfg.endpoint, {
+    method: "POST",
+    headers: reqHeaders,
+    body: JSON.stringify(bodyObj),
+    signal: AbortSignal.timeout(15_000),
   });
 
-  const response = await fetch(
-    "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": ANDROID_VR_USER_AGENT,
-        "X-YouTube-Client-Name": "28",
-        "X-YouTube-Client-Version": "1.37",
-        "X-Goog-Visitor-Id": visitorData,
-      },
-      body,
-      signal: AbortSignal.timeout(15_000),
-    },
-  );
-
-  if (!response.ok) throw new Error(`ANDROID_VR API returned ${response.status}`);
+  if (!response.ok) throw new Error(`${clientKey} API returned ${response.status}`);
   const data = await response.json();
-  return parsePlayerResponse(data, videoId, "ANDROID_VR");
-}
-
-// ── Strategy 2: IOS (fallback — HLS, no poToken needed) ──────────────────────
-
-async function getStreamFromIOS(videoId: string): Promise<ParsedPlayerResponse> {
-  const body = JSON.stringify({
-    context: {
-      client: {
-        clientName: "IOS",
-        clientVersion: "20.49.4",
-        deviceModel: "iPhone16,2",
-        osName: "iOS",
-        osVersion: "18.2.1",
-      },
-    },
-    videoId,
-    contentCheckOk: true,
-    racyCheckOk: true,
-  });
-
-  const response = await fetch(
-    "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": IOS_USER_AGENT,
-        "X-YouTube-Client-Name": "5",
-        "X-YouTube-Client-Version": "20.49.4",
-      },
-      body,
-      signal: AbortSignal.timeout(15_000),
-    },
-  );
-
-  if (!response.ok) throw new Error(`IOS API returned ${response.status}`);
-  const data = await response.json();
-  return parsePlayerResponse(data, videoId, "IOS");
+  return parsePlayerResponse(data, videoId, clientKey);
 }
 
 // ── Route Handler ─────────────────────────────────────────────────────────────
@@ -208,23 +263,64 @@ export async function GET(request: Request) {
   }
 
   try {
-    // Strategy 1: ANDROID_VR + visitorData (primary — direct opus/webm URLs)
+    // ── Strategy 1: TVHTML5_SIMPLY_EMBEDDED ───────────────────────────────────
+    // Used by yt-dlp / Invidious. YouTube must serve embed requests from any IP.
+    // Returns direct webm/opus URLs. No poToken or visitorData required.
     try {
-      const result = await getStreamFromAndroidVR(videoId);
+      const result = await fetchPlayer(videoId, "TVHTML5_SIMPLY_EMBEDDED");
       if (result.stream && result.playabilityStatus === "OK") {
         incrementPrimarySuccess();
+        console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED OK — "${result.song.title}" (${result.stream.bitrate ?? "HLS"}bps)`);
+        return NextResponse.json(result);
+      }
+      console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED status=${result.playabilityStatus}, trying ANDROID`);
+    } catch (err) {
+      console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED failed: ${err instanceof Error ? err.message : err}`);
+    }
+
+    // ── Strategy 2: ANDROID ───────────────────────────────────────────────────
+    // Regular YouTube Android app. Returns direct stream URLs from datacenter
+    // IPs without visitorData or poToken. Most reliable datacenter fallback.
+    incrementFallback();
+    try {
+      const result = await fetchPlayer(videoId, "ANDROID");
+      if (result.stream && result.playabilityStatus === "OK") {
+        console.log(`[Player] ${videoId}: ANDROID OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
+        return NextResponse.json(result);
+      }
+      console.warn(`[Player] ${videoId}: ANDROID status=${result.playabilityStatus}, trying ANDROID_VR`);
+    } catch (err) {
+      console.warn(`[Player] ${videoId}: ANDROID failed: ${err instanceof Error ? err.message : err}`);
+    }
+
+    // ── Strategy 3: ANDROID_VR + visitorData ─────────────────────────────────
+    try {
+      const visitorData = await getVisitorData().catch(() => "");
+      const result = await fetchPlayer(videoId, "ANDROID_VR", visitorData || undefined);
+      if (result.stream && result.playabilityStatus === "OK") {
         console.log(`[Player] ${videoId}: ANDROID_VR OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
         return NextResponse.json(result);
       }
-      console.warn(`[Player] ${videoId}: ANDROID_VR status=${result.playabilityStatus}, trying IOS`);
+      console.warn(`[Player] ${videoId}: ANDROID_VR status=${result.playabilityStatus}, trying ANDROID_MUSIC`);
     } catch (err) {
       console.warn(`[Player] ${videoId}: ANDROID_VR failed: ${err instanceof Error ? err.message : err}`);
     }
 
-    // Strategy 2: IOS (fallback — returns HLS, no visitorData or poToken needed)
-    incrementFallback();
+    // ── Strategy 4: ANDROID_MUSIC ─────────────────────────────────────────────
     try {
-      const result = await getStreamFromIOS(videoId);
+      const result = await fetchPlayer(videoId, "ANDROID_MUSIC");
+      if (result.stream && result.playabilityStatus === "OK") {
+        console.log(`[Player] ${videoId}: ANDROID_MUSIC OK — "${result.song.title}" (${result.stream.bitrate}bps)`);
+        return NextResponse.json(result);
+      }
+      console.warn(`[Player] ${videoId}: ANDROID_MUSIC status=${result.playabilityStatus}, trying IOS`);
+    } catch (err) {
+      console.warn(`[Player] ${videoId}: ANDROID_MUSIC failed: ${err instanceof Error ? err.message : err}`);
+    }
+
+    // ── Strategy 5: IOS (HLS last resort) ────────────────────────────────────
+    try {
+      const result = await fetchPlayer(videoId, "IOS");
       if (result.stream && result.playabilityStatus === "OK") {
         console.log(`[Player] ${videoId}: IOS OK — "${result.song.title}" (HLS)`);
         return NextResponse.json(result);
