@@ -41,15 +41,10 @@ export function LoginModalProvider({ children }: { children: React.ReactNode }) 
 
   const requireAuth = useCallback(
     (cb: () => void) => {
-      // isLoggedIn=null means still loading — optimistically allow and let
-      // the player route handle auth. If null, don't block the user.
-      if (isLoggedIn === false) {
-        open();
-      } else {
-        cb();
-      }
+      // Sign-in is optional — allow playback and app features without blocking
+      cb();
     },
-    [isLoggedIn, open],
+    [],
   );
 
   return (
