@@ -1,8 +1,11 @@
-import { NextResponse } from "next/server";
-import type { ParsedPlayerResponse } from "@/lib/innertube/types";
-import { incrementFallback, incrementPrimarySuccess } from "@/lib/player/fallback-stats";
 import { getAccessToken, getSession } from "@/lib/auth/session";
+import type { ParsedPlayerResponse } from "@/lib/innertube/types";
+import {
+  incrementFallback,
+  incrementPrimarySuccess,
+} from "@/lib/player/fallback-stats";
 import { PoTokenMinter } from "@/lib/potoken";
+import { NextResponse } from "next/server";
 
 /**
  * Player route — stream URL resolution with fast parallel mirror failover.
@@ -17,11 +20,12 @@ const CLIENTS = {
       clientVersion: "7.20250115.10.00",
     },
     headers: {
-      "User-Agent": "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "User-Agent":
+        "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "X-YouTube-Client-Name": "7",
       "X-YouTube-Client-Version": "7.20250115.10.00",
-      "Origin": "https://www.youtube.com",
-      "Referer": "https://www.youtube.com/",
+      Origin: "https://www.youtube.com",
+      Referer: "https://www.youtube.com/",
     },
     endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
@@ -33,11 +37,12 @@ const CLIENTS = {
       clientVersion: "2.0",
     },
     headers: {
-      "User-Agent": "Mozilla/5.0 (CrKey armv7l 1.5.44178) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "User-Agent":
+        "Mozilla/5.0 (CrKey armv7l 1.5.44178) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "X-YouTube-Client-Name": "85",
       "X-YouTube-Client-Version": "2.0",
-      "Origin": "https://www.youtube.com",
-      "Referer": "https://www.youtube.com/",
+      Origin: "https://www.youtube.com",
+      Referer: "https://www.youtube.com/",
     },
     endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {
@@ -56,7 +61,8 @@ const CLIENTS = {
       deviceModel: "Pixel 8 Pro",
     },
     headers: {
-      "User-Agent": "com.google.android.youtube/20.49.37 (Linux; U; Android 14; en_US; Pixel 8 Pro)",
+      "User-Agent":
+        "com.google.android.youtube/20.49.37 (Linux; U; Android 14; en_US; Pixel 8 Pro)",
       "X-YouTube-Client-Name": "3",
       "X-YouTube-Client-Version": "20.49.37",
     },
@@ -75,7 +81,8 @@ const CLIENTS = {
       androidSdkVersion: "32",
     },
     headers: {
-      "User-Agent": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/112.0.5615.101)",
+      "User-Agent":
+        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/112.0.5615.101)",
       "X-YouTube-Client-Name": "28",
       "X-YouTube-Client-Version": "1.60.19",
     },
@@ -94,7 +101,8 @@ const CLIENTS = {
       deviceModel: "Pixel 8 Pro",
     },
     headers: {
-      "User-Agent": "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; Pixel 8 Pro)",
+      "User-Agent":
+        "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; Pixel 8 Pro)",
       "X-YouTube-Client-Name": "21",
       "X-YouTube-Client-Version": "7.27.52",
     },
@@ -111,11 +119,12 @@ const CLIENTS = {
       gl: "US",
     },
     headers: {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "X-YouTube-Client-Name": "67",
       "X-YouTube-Client-Version": "1.20260213.01.00",
-      "Origin": "https://music.youtube.com",
-      "Referer": "https://music.youtube.com/",
+      Origin: "https://music.youtube.com",
+      Referer: "https://music.youtube.com/",
     },
     endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
     extra: {},
@@ -130,7 +139,8 @@ const CLIENTS = {
       osVersion: "18.2.1",
     },
     headers: {
-      "User-Agent": "com.google.ios.youtube/20.49.4 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)",
+      "User-Agent":
+        "com.google.ios.youtube/20.49.4 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)",
       "X-YouTube-Client-Name": "5",
       "X-YouTube-Client-Version": "20.49.4",
     },
@@ -150,7 +160,9 @@ const MIRROR_ENDPOINTS = [
   "https://invidious.drgns.space/api/v1/videos/",
 ];
 
-async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerResponse | null> {
+async function fetchPublicMirrorStream(
+  videoId: string,
+): Promise<ParsedPlayerResponse | null> {
   const requests = MIRROR_ENDPOINTS.map(async (endpoint) => {
     const res = await fetch(`${endpoint}${videoId}`, {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
@@ -162,7 +174,11 @@ async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerRes
     // Piped format
     if (Array.isArray(data.audioStreams) && data.audioStreams.length > 0) {
       const audioStreams = (
-        data.audioStreams as Array<{ url?: string; mimeType?: string; bitrate?: number }>
+        data.audioStreams as Array<{
+          url?: string;
+          mimeType?: string;
+          bitrate?: number;
+        }>
       )
         .filter((s) => s.url)
         .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
@@ -173,7 +189,9 @@ async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerRes
             id: videoId,
             videoId,
             title: (data.title as string) ?? "Track",
-            artists: data.uploader ? [{ id: "", name: data.uploader as string }] : [],
+            artists: data.uploader
+              ? [{ id: "", name: data.uploader as string }]
+              : [],
             duration: String(data.duration ?? 0),
             explicit: false,
             isMusicVideo: false,
@@ -190,14 +208,23 @@ async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerRes
     }
 
     // Invidious format
-    if (Array.isArray(data.adaptiveFormats) && data.adaptiveFormats.length > 0) {
+    if (
+      Array.isArray(data.adaptiveFormats) &&
+      data.adaptiveFormats.length > 0
+    ) {
       const audioFormats = (
-        data.adaptiveFormats as Array<{ url?: string; type?: string; bitrate?: string | number }>
+        data.adaptiveFormats as Array<{
+          url?: string;
+          type?: string;
+          bitrate?: string | number;
+        }>
       )
         .filter(
           (s) =>
             s.url &&
-            (s.type?.startsWith("audio/") || s.type?.includes("opus") || s.type?.includes("m4a")),
+            (s.type?.startsWith("audio/") ||
+              s.type?.includes("opus") ||
+              s.type?.includes("m4a")),
         )
         .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
       const best = audioFormats[0];
@@ -207,7 +234,9 @@ async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerRes
             id: videoId,
             videoId,
             title: (data.title as string) ?? "Track",
-            artists: data.author ? [{ id: "", name: data.author as string }] : [],
+            artists: data.author
+              ? [{ id: "", name: data.author as string }]
+              : [],
             duration: String(data.lengthSeconds ?? 0),
             explicit: false,
             isMusicVideo: false,
@@ -251,7 +280,12 @@ async function getVisitorData(): Promise<string> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           context: {
-            client: { clientName: "WEB_REMIX", clientVersion: "1.20260213.01.00", gl: "US", hl: "en" },
+            client: {
+              clientName: "WEB_REMIX",
+              clientVersion: "1.20260213.01.00",
+              gl: "US",
+              hl: "en",
+            },
           },
           browseId: "FEmusic_home",
         }),
@@ -265,7 +299,9 @@ async function getVisitorData(): Promise<string> {
       _visitorDataExpiresAt = Date.now() + VISITOR_DATA_TTL_MS;
       return vd;
     }
-  } catch { /* fall through */ }
+  } catch {
+    /* fall through */
+  }
   return "";
 }
 
@@ -285,15 +321,21 @@ async function getServerToken(): Promise<string | null> {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: process.env.YOUTUBE_CLIENT_ID ?? "861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com",
-        client_secret: process.env.YOUTUBE_CLIENT_SECRET ?? "SboVhoG9s0rNafixCSGGKXAT",
+        client_id:
+          process.env.YOUTUBE_CLIENT_ID ??
+          "861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com",
+        client_secret:
+          process.env.YOUTUBE_CLIENT_SECRET ?? "SboVhoG9s0rNafixCSGGKXAT",
         grant_type: "refresh_token",
         refresh_token: refreshToken,
       }),
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) return null;
-    const data = await res.json() as { access_token?: string; expires_in?: number };
+    const data = (await res.json()) as {
+      access_token?: string;
+      expires_in?: number;
+    };
     if (!data.access_token) return null;
     _serverAccessToken = data.access_token;
     _serverTokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
@@ -313,23 +355,32 @@ function parsePlayerResponse(
   const ps = data.playabilityStatus as Record<string, unknown> | undefined;
   const playabilityStatus = ps?.status as string | undefined;
   const videoDetails = data.videoDetails as Record<string, unknown> | undefined;
-  const streamingData = data.streamingData as Record<string, unknown> | undefined;
+  const streamingData = data.streamingData as
+    | Record<string, unknown>
+    | undefined;
 
   const allFormats = [
-    ...((streamingData?.adaptiveFormats as Array<Record<string, unknown>>) ?? []),
+    ...((streamingData?.adaptiveFormats as Array<Record<string, unknown>>) ??
+      []),
     ...((streamingData?.formats as Array<Record<string, unknown>>) ?? []),
   ];
 
   const audioFormats = allFormats
     .filter((f) => (f.mimeType as string)?.startsWith("audio/") && f.url)
-    .sort((a, b) => ((b.bitrate as number) ?? 0) - ((a.bitrate as number) ?? 0));
+    .sort(
+      (a, b) => ((b.bitrate as number) ?? 0) - ((a.bitrate as number) ?? 0),
+    );
 
-  const bestFormat = audioFormats[0] as { url: string; mimeType: string; bitrate: number } | undefined;
+  const bestFormat = audioFormats[0] as
+    | { url: string; mimeType: string; bitrate: number }
+    | undefined;
   const hlsUrl = streamingData?.hlsManifestUrl as string | undefined;
   const streamUrl = bestFormat?.url ?? hlsUrl ?? null;
 
   const thumbnails = videoDetails?.thumbnail
-    ? ((videoDetails.thumbnail as Record<string, unknown>).thumbnails as Array<{ url: string }>)
+    ? ((videoDetails.thumbnail as Record<string, unknown>).thumbnails as Array<{
+        url: string;
+      }>)
     : undefined;
 
   return {
@@ -338,7 +389,12 @@ function parsePlayerResponse(
       videoId,
       title: (videoDetails?.title as string) ?? "Unknown Track",
       artists: (videoDetails?.author as string)
-        ? [{ id: (videoDetails?.channelId as string) ?? "", name: videoDetails?.author as string }]
+        ? [
+            {
+              id: (videoDetails?.channelId as string) ?? "",
+              name: videoDetails?.author as string,
+            },
+          ]
         : [],
       duration: (videoDetails?.lengthSeconds as string) ?? "0",
       thumbnailUrl: thumbnails?.slice(-1)[0]?.url as string | undefined,
@@ -348,7 +404,9 @@ function parsePlayerResponse(
     stream: streamUrl
       ? {
           url: streamUrl,
-          mimeType: bestFormat?.mimeType ?? (hlsUrl ? "application/x-mpegURL" : undefined),
+          mimeType:
+            bestFormat?.mimeType ??
+            (hlsUrl ? "application/x-mpegURL" : undefined),
           bitrate: bestFormat?.bitrate,
           clientName,
         }
@@ -365,7 +423,11 @@ type ClientKey = keyof typeof CLIENTS;
 async function fetchPlayer(
   videoId: string,
   clientKey: ClientKey,
-  options: { visitorData?: string; accessToken?: string; poToken?: string } = {},
+  options: {
+    visitorData?: string;
+    accessToken?: string;
+    poToken?: string;
+  } = {},
 ): Promise<ParsedPlayerResponse> {
   const cfg = CLIENTS[clientKey];
   const { visitorData, accessToken, poToken } = options;
@@ -401,7 +463,8 @@ async function fetchPlayer(
     signal: AbortSignal.timeout(6_000),
   });
 
-  if (!response.ok) throw new Error(`${clientKey} API returned ${response.status}`);
+  if (!response.ok)
+    throw new Error(`${clientKey} API returned ${response.status}`);
   const data = await response.json();
   return parsePlayerResponse(data, videoId, clientKey);
 }
@@ -419,9 +482,11 @@ export async function GET(request: Request) {
   try {
     const session = await getSession().catch(() => null);
     const userToken = await getAccessToken().catch(() => null);
-    const accessToken = userToken ?? await getServerToken();
+    const accessToken = userToken ?? (await getServerToken());
     const poTokenMinter = PoTokenMinter.getInstance();
-    const playerTokens = await poTokenMinter.getTokensForPlayer(videoId, session?.visitorData).catch(() => null);
+    const playerTokens = await poTokenMinter
+      .getTokensForPlayer(videoId, session?.visitorData)
+      .catch(() => null);
     const visitorData = playerTokens?.visitorData ?? session?.visitorData;
 
     // 1. Authenticated / tokenized path: WEB_REMIX with per-video PoToken
@@ -436,7 +501,9 @@ export async function GET(request: Request) {
           incrementPrimarySuccess();
           return NextResponse.json(result);
         }
-      } catch { /* fall through */ }
+      } catch {
+        /* fall through */
+      }
     }
 
     // 2. Authenticated path: TV OAuth token
@@ -451,7 +518,9 @@ export async function GET(request: Request) {
             incrementPrimarySuccess();
             return NextResponse.json(result);
           }
-        } catch { /* try next */ }
+        } catch {
+          /* try next */
+        }
       }
     }
 
@@ -461,34 +530,66 @@ export async function GET(request: Request) {
     try {
       const mirrorResult = await fetchPublicMirrorStream(videoId);
       if (mirrorResult?.stream && mirrorResult.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: Fast parallel mirror succeeded (${mirrorResult.stream.clientName})`);
+        console.log(
+          `[Player] ${videoId}: Fast parallel mirror succeeded (${mirrorResult.stream.clientName})`,
+        );
         return NextResponse.json(mirrorResult);
       }
-    } catch { /* fallback to local clients */ }
+    } catch {
+      /* fallback to local clients */
+    }
 
     // 4. Fallback: Local InnerTube clients
-    const fallbackVisitorData = visitorData ?? await getVisitorData().catch(() => "");
-    for (const clientKey of ["TVHTML5_SIMPLY_EMBEDDED", "ANDROID", "ANDROID_VR", "ANDROID_MUSIC", "IOS"] as const) {
+    const fallbackVisitorData =
+      visitorData ?? (await getVisitorData().catch(() => ""));
+    for (const clientKey of [
+      "TVHTML5_SIMPLY_EMBEDDED",
+      "ANDROID",
+      "ANDROID_VR",
+      "ANDROID_MUSIC",
+      "IOS",
+    ] as const) {
       try {
-        const result = await fetchPlayer(videoId, clientKey, { visitorData: fallbackVisitorData || undefined });
+        const result = await fetchPlayer(videoId, clientKey, {
+          visitorData: fallbackVisitorData || undefined,
+        });
         if (result.stream && result.playabilityStatus === "OK") {
           return NextResponse.json(result);
         }
-      } catch { /* try next */ }
+      } catch {
+        /* try next */
+      }
     }
 
     return NextResponse.json({
-      song: { id: videoId, videoId, title: "Unavailable", artists: [], duration: "0", explicit: false, isMusicVideo: false },
+      song: {
+        id: videoId,
+        videoId,
+        title: "Unavailable",
+        artists: [],
+        duration: "0",
+        explicit: false,
+        isMusicVideo: false,
+      },
       stream: null,
       playabilityStatus: "ERROR",
       error: "All player strategies failed",
     });
   } catch (error) {
     return NextResponse.json({
-      song: { id: videoId, videoId, title: "Error", artists: [], duration: "0", explicit: false, isMusicVideo: false },
+      song: {
+        id: videoId,
+        videoId,
+        title: "Error",
+        artists: [],
+        duration: "0",
+        explicit: false,
+        isMusicVideo: false,
+      },
       stream: null,
       playabilityStatus: "ERROR",
-      error: error instanceof Error ? error.message : "Failed to resolve stream",
+      error:
+        error instanceof Error ? error.message : "Failed to resolve stream",
     });
   }
 }

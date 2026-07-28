@@ -81,10 +81,15 @@ export class PoTokenMinter {
    * Get a session/GVS token (bound to visitorData).
    * Used on stream URLs as `?pot=<token>` and in player requests.
    */
-  async getSessionToken(visitorData?: string): Promise<{ poToken: string; visitorData: string } | null> {
+  async getSessionToken(
+    visitorData?: string,
+  ): Promise<{ poToken: string; visitorData: string } | null> {
     try {
       // Check cache
-      if (this.sessionTokenCache && Date.now() < this.sessionTokenCache.expiresAt) {
+      if (
+        this.sessionTokenCache &&
+        Date.now() < this.sessionTokenCache.expiresAt
+      ) {
         this.stats.cacheHits++;
         return {
           poToken: this.sessionTokenCache.poToken,
@@ -145,7 +150,10 @@ export class PoTokenMinter {
   /**
    * Get both tokens needed for a WEB_REMIX player request.
    */
-  async getTokensForPlayer(videoId: string, visitorData?: string): Promise<{
+  async getTokensForPlayer(
+    videoId: string,
+    visitorData?: string,
+  ): Promise<{
     playerPoToken: string;
     streamPoToken: string;
     visitorData: string;
@@ -210,15 +218,28 @@ export class PoTokenMinter {
 
   private async fetchVisitorData(): Promise<string | null> {
     try {
-      const res = await fetch("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" },
-        body: JSON.stringify({
-          context: { client: { clientName: "WEB_REMIX", clientVersion: "1.20260213.01.00", gl: "US", hl: "en" } },
-          browseId: "FEmusic_home",
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
+      const res = await fetch(
+        "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0",
+          },
+          body: JSON.stringify({
+            context: {
+              client: {
+                clientName: "WEB_REMIX",
+                clientVersion: "1.20260213.01.00",
+                gl: "US",
+                hl: "en",
+              },
+            },
+            browseId: "FEmusic_home",
+          }),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
       const data = await res.json();
       return (data?.responseContext?.visitorData as string | undefined) ?? null;
     } catch {
@@ -276,7 +297,11 @@ export class PoTokenMinter {
     const windowStub = {
       location: locationStub,
       document: documentStub,
-      navigator: { userAgent: "Mozilla/5.0", language: "en-US", languages: ["en-US"] },
+      navigator: {
+        userAgent: "Mozilla/5.0",
+        language: "en-US",
+        languages: ["en-US"],
+      },
       origin: "https://www.youtube.com",
       self: undefined as unknown,
       addEventListener: () => {},
@@ -294,26 +319,50 @@ export class PoTokenMinter {
       Object,
       Array,
       Function,
-      atob: globalThis.atob ?? ((s: string) => Buffer.from(s, "base64").toString("binary")),
-      btoa: globalThis.btoa ?? ((s: string) => Buffer.from(s, "binary").toString("base64")),
+      atob:
+        globalThis.atob ??
+        ((s: string) => Buffer.from(s, "base64").toString("binary")),
+      btoa:
+        globalThis.btoa ??
+        ((s: string) => Buffer.from(s, "binary").toString("base64")),
     };
     windowStub.self = windowStub;
 
     if (!Reflect.has(globalThis, "window")) {
-      Object.defineProperty(globalThis, "window", { value: windowStub, writable: true, configurable: true });
+      Object.defineProperty(globalThis, "window", {
+        value: windowStub,
+        writable: true,
+        configurable: true,
+      });
     }
     if (!Reflect.has(globalThis, "document")) {
-      Object.defineProperty(globalThis, "document", { value: documentStub, writable: true, configurable: true });
+      Object.defineProperty(globalThis, "document", {
+        value: documentStub,
+        writable: true,
+        configurable: true,
+      });
     }
     if (!Reflect.has(globalThis, "location")) {
-      Object.defineProperty(globalThis, "location", { value: locationStub, writable: true, configurable: true });
+      Object.defineProperty(globalThis, "location", {
+        value: locationStub,
+        writable: true,
+        configurable: true,
+      });
     }
     if (!Reflect.has(globalThis, "origin")) {
-      Object.defineProperty(globalThis, "origin", { value: "https://www.youtube.com", writable: true, configurable: true });
+      Object.defineProperty(globalThis, "origin", {
+        value: "https://www.youtube.com",
+        writable: true,
+        configurable: true,
+      });
     }
     if (!Reflect.has(globalThis, "navigator")) {
       Object.defineProperty(globalThis, "navigator", {
-        value: { userAgent: "Mozilla/5.0", language: "en-US", languages: ["en-US"] },
+        value: {
+          userAgent: "Mozilla/5.0",
+          language: "en-US",
+          languages: ["en-US"],
+        },
         writable: true,
         configurable: true,
       });
@@ -335,7 +384,8 @@ export class PoTokenMinter {
 
     // 2. Execute the BotGuard interpreter script
     const interpreterScript =
-      challenge.interpreterJavascript.privateDoNotAccessOrElseSafeScriptWrappedValue;
+      challenge.interpreterJavascript
+        .privateDoNotAccessOrElseSafeScriptWrappedValue;
     if (!interpreterScript) {
       throw new Error("No BotGuard interpreter script in challenge response");
     }
@@ -383,7 +433,9 @@ export class PoTokenMinter {
     };
   }
 
-  private async fetchChallenge(bgConfig: BgConfig): Promise<DescrambledChallenge> {
+  private async fetchChallenge(
+    bgConfig: BgConfig,
+  ): Promise<DescrambledChallenge> {
     // Use YouTube's /att/get endpoint (same as the provider does)
     // Note: this endpoint requires Content-Type: application/json (NOT json+protobuf)
     const response = await bgConfig.fetch(
@@ -392,7 +444,8 @@ export class PoTokenMinter {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         },
         body: JSON.stringify({
           context: {
@@ -423,7 +476,8 @@ export class PoTokenMinter {
 
     const { program, globalName, interpreterHash, interpreterUrl } =
       attestation.bgChallenge;
-    const scriptUrl = interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue;
+    const scriptUrl =
+      interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue;
 
     // Fetch the interpreter JS
     const scriptResp = await bgConfig.fetch(`https:${scriptUrl}`);
@@ -445,7 +499,8 @@ export class PoTokenMinter {
       throw new Error("Minter not initialized");
     }
 
-    const poToken = await this.tokenMinter.minter.mintAsWebsafeString(contentBinding);
+    const poToken =
+      await this.tokenMinter.minter.mintAsWebsafeString(contentBinding);
     if (!poToken) {
       throw new Error(`Empty poToken for ${contentBinding}`);
     }
@@ -460,7 +515,8 @@ export class PoTokenMinter {
   private recordError(error: unknown): void {
     this.stats.errors++;
     this.stats.lastErrorAt = Date.now();
-    this.stats.lastError = error instanceof Error ? error.message : String(error);
+    this.stats.lastError =
+      error instanceof Error ? error.message : String(error);
     console.error("[PoToken] Error:", this.stats.lastError);
   }
 }
