@@ -1,4 +1,5 @@
 import { getAccessToken, getSession } from "@/lib/auth/session";
+import { DEFAULT_SIGNATURE_TIMESTAMP } from "@/lib/innertube/constants";
 import type { ParsedPlayerResponse } from "@/lib/innertube/types";
 import {
   incrementFallback,
@@ -120,10 +121,11 @@ const CLIENTS = {
     },
     headers: {
       "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+      "X-Goog-Api-Format-Version": "1",
       "X-YouTube-Client-Name": "67",
       "X-YouTube-Client-Version": "1.20260213.01.00",
-      Origin: "https://music.youtube.com",
+      "X-Origin": "https://music.youtube.com",
       Referer: "https://music.youtube.com/",
     },
     endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
@@ -416,6 +418,21 @@ function parsePlayerResponse(
   };
 }
 
+function appendStreamPoToken(
+  streamUrl: string,
+  streamPoToken?: string,
+): string {
+  if (!streamPoToken || !streamUrl.includes("googlevideo.com")) {
+    return streamUrl;
+  }
+
+  const url = new URL(streamUrl);
+  if (!url.searchParams.has("pot")) {
+    url.searchParams.set("pot", streamPoToken);
+  }
+  return url.toString();
+}
+
 // ── Generic player fetcher ────────────────────────────────────────────────────
 
 type ClientKey = keyof typeof CLIENTS;
@@ -441,6 +458,18 @@ async function fetchPlayer(
     contentCheckOk: true,
     racyCheckOk: true,
     ...(poToken ? { serviceIntegrityDimensions: { poToken } } : {}),
+    ...(clientKey === "WEB_REMIX"
+      ? {
+          playlistId: null,
+          playbackContext: {
+            contentPlaybackContext: {
+              signatureTimestamp: DEFAULT_SIGNATURE_TIMESTAMP ?? 20632,
+            },
+          },
+          request: { internalExperimentFlags: [], useSsl: true },
+          user: { lockedSafetyMode: false },
+        }
+      : {}),
     ...("extra" in cfg ? cfg.extra : {}),
   };
 
@@ -494,10 +523,13 @@ export async function GET(request: Request) {
       try {
         const result = await fetchPlayer(videoId, "WEB_REMIX", {
           visitorData,
-          accessToken: accessToken ?? undefined,
           poToken: playerTokens.playerPoToken,
         });
         if (result.stream && result.playabilityStatus === "OK") {
+          result.stream.url = appendStreamPoToken(
+            result.stream.url,
+            playerTokens.streamPoToken,
+          );
           incrementPrimarySuccess();
           return NextResponse.json(result);
         }
@@ -515,6 +547,7 @@ export async function GET(request: Request) {
             accessToken,
           });
           if (result.stream && result.playabilityStatus === "OK") {
+            result.stream.url = appendStreamPoToken(result.stream.url);
             incrementPrimarySuccess();
             return NextResponse.json(result);
           }
@@ -533,6 +566,7 @@ export async function GET(request: Request) {
         console.log(
           `[Player] ${videoId}: Fast parallel mirror succeeded (${mirrorResult.stream.clientName})`,
         );
+        mirrorResult.stream.url = appendStreamPoToken(mirrorResult.stream.url);
         return NextResponse.json(mirrorResult);
       }
     } catch {
@@ -554,6 +588,7 @@ export async function GET(request: Request) {
           visitorData: fallbackVisitorData || undefined,
         });
         if (result.stream && result.playabilityStatus === "OK") {
+          result.stream.url = appendStreamPoToken(result.stream.url);
           return NextResponse.json(result);
         }
       } catch {
