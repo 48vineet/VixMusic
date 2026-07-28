@@ -139,6 +139,95 @@ const CLIENTS = {
 // under the same TV OAuth client and accept Bearer tokens from it.
 const TV_OAUTH_CLIENTS = new Set<keyof typeof CLIENTS>(["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"]);
 
+// ── Public mirror fallbacks (Piped / Invidious) when datacenter IPs are blocked ────────
+const MIRROR_ENDPOINTS = [
+  "https://pipedapi.kavin.rocks/streams/",
+  "https://api.piped.video/streams/",
+  "https://pipedapi.drgns.space/streams/",
+  "https://inv.tux.pizza/api/v1/videos/",
+  "https://invidious.nerdvpn.de/api/v1/videos/",
+];
+
+async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerResponse | null> {
+  for (const endpoint of MIRROR_ENDPOINTS) {
+    try {
+      const res = await fetch(`${endpoint}${videoId}`, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as Record<string, unknown>;
+
+      if (Array.isArray(data.audioStreams) && data.audioStreams.length > 0) {
+        const audioStreams = (
+          data.audioStreams as Array<{ url?: string; mimeType?: string; bitrate?: number }>
+        )
+          .filter((s) => s.url)
+          .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+        const best = audioStreams[0];
+        if (best?.url) {
+          console.log(`[Player] ${videoId}: Public Piped mirror OK (${endpoint})`);
+          return {
+            song: {
+              id: videoId,
+              videoId,
+              title: (data.title as string) ?? "Track",
+              artists: data.uploader ? [{ id: "", name: data.uploader as string }] : [],
+              duration: String(data.duration ?? 0),
+              explicit: false,
+              isMusicVideo: false,
+            },
+            stream: {
+              url: best.url,
+              mimeType: best.mimeType ?? "audio/webm",
+              bitrate: best.bitrate,
+              clientName: "PIPED_MIRROR",
+            },
+            playabilityStatus: "OK",
+          };
+        }
+      }
+
+      if (Array.isArray(data.adaptiveFormats) && data.adaptiveFormats.length > 0) {
+        const audioFormats = (
+          data.adaptiveFormats as Array<{ url?: string; type?: string; bitrate?: string | number }>
+        )
+          .filter(
+            (s) =>
+              s.url &&
+              (s.type?.startsWith("audio/") || s.type?.includes("opus") || s.type?.includes("m4a")),
+          )
+          .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+        const best = audioFormats[0];
+        if (best?.url) {
+          console.log(`[Player] ${videoId}: Public Invidious mirror OK (${endpoint})`);
+          return {
+            song: {
+              id: videoId,
+              videoId,
+              title: (data.title as string) ?? "Track",
+              artists: data.author ? [{ id: "", name: data.author as string }] : [],
+              duration: String(data.lengthSeconds ?? 0),
+              explicit: false,
+              isMusicVideo: false,
+            },
+            stream: {
+              url: best.url,
+              mimeType: best.type ?? "audio/webm",
+              bitrate: Number(best.bitrate) || undefined,
+              clientName: "INVIDIOUS_MIRROR",
+            },
+            playabilityStatus: "OK",
+          };
+        }
+      }
+    } catch {
+      /* try next mirror */
+    }
+  }
+  return null;
+}
+
 // ── visitorData cache ─────────────────────────────────────────────────────────
 
 let _cachedVisitorData: string | null = null;
@@ -422,6 +511,16 @@ export async function GET(request: Request) {
       console.warn(`[Player] ${videoId}: IOS status=${result.playabilityStatus}`);
     } catch (err) {
       console.warn(`[Player] ${videoId}: IOS failed: ${err instanceof Error ? err.message : err}`);
+    }
+
+    // ── Public mirror fallback path ──────────────────────────────────────────
+    try {
+      const mirrorResult = await fetchPublicMirrorStream(videoId);
+      if (mirrorResult?.stream) {
+        return NextResponse.json(mirrorResult);
+      }
+    } catch (err) {
+      console.warn(`[Player] ${videoId}: Public mirror fallback failed: ${err instanceof Error ? err.message : err}`);
     }
 
     return NextResponse.json({
