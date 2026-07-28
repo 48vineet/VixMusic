@@ -81,7 +81,7 @@ export class PoTokenMinter {
    * Get a session/GVS token (bound to visitorData).
    * Used on stream URLs as `?pot=<token>` and in player requests.
    */
-  async getSessionToken(): Promise<{ poToken: string; visitorData: string } | null> {
+  async getSessionToken(visitorData?: string): Promise<{ poToken: string; visitorData: string } | null> {
     try {
       // Check cache
       if (this.sessionTokenCache && Date.now() < this.sessionTokenCache.expiresAt) {
@@ -93,7 +93,9 @@ export class PoTokenMinter {
       }
 
       await this.ensureReady();
-      const result = await this.mintToken(this.visitorData!);
+      const binding = visitorData ?? this.visitorData;
+      if (!binding) return null;
+      const result = await this.mintToken(binding);
       this.sessionTokenCache = result;
       this.stats.sessionTokenMints++;
       this.stats.lastMintAt = Date.now();
@@ -143,12 +145,12 @@ export class PoTokenMinter {
   /**
    * Get both tokens needed for a WEB_REMIX player request.
    */
-  async getTokensForPlayer(videoId: string): Promise<{
+  async getTokensForPlayer(videoId: string, visitorData?: string): Promise<{
     playerPoToken: string;
     streamPoToken: string;
     visitorData: string;
   } | null> {
-    const session = await this.getSessionToken();
+    const session = await this.getSessionToken(visitorData);
     if (!session) return null;
 
     const playerToken = await this.getPlayerToken(videoId);

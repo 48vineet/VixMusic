@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { ParsedPlayerResponse } from "@/lib/innertube/types";
 import { incrementFallback, incrementPrimarySuccess } from "@/lib/player/fallback-stats";
-import { getAccessToken } from "@/lib/auth/session";
+import { getAccessToken, getSession } from "@/lib/auth/session";
+import { PoTokenMinter } from "@/lib/potoken";
 
 /**
  * Player route — stream URL resolution with fast parallel mirror failover.
@@ -101,6 +102,25 @@ const CLIENTS = {
     extra: {},
   },
 
+  WEB_REMIX: {
+    context: {
+      clientName: "WEB_REMIX",
+      clientVersion: "1.20260213.01.00",
+      platform: "DESKTOP",
+      hl: "en",
+      gl: "US",
+    },
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "X-YouTube-Client-Name": "67",
+      "X-YouTube-Client-Version": "1.20260213.01.00",
+      "Origin": "https://music.youtube.com",
+      "Referer": "https://music.youtube.com/",
+    },
+    endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
+    extra: {},
+  },
+
   IOS: {
     context: {
       clientName: "IOS",
@@ -118,8 +138,6 @@ const CLIENTS = {
     extra: {},
   },
 } as const;
-
-const TV_OAUTH_CLIENTS = new Set<keyof typeof CLIENTS>(["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"]);
 
 // ── Public mirror fallbacks queried in parallel via Promise.any ───────────────
 const MIRROR_ENDPOINTS = [
@@ -347,10 +365,10 @@ type ClientKey = keyof typeof CLIENTS;
 async function fetchPlayer(
   videoId: string,
   clientKey: ClientKey,
-  options: { visitorData?: string; accessToken?: string } = {},
+  options: { visitorData?: string; accessToken?: string; poToken?: string } = {},
 ): Promise<ParsedPlayerResponse> {
   const cfg = CLIENTS[clientKey];
-  const { visitorData, accessToken } = options;
+  const { visitorData, accessToken, poToken } = options;
 
   const clientCtx: Record<string, unknown> = { ...cfg.context };
   if (visitorData) clientCtx.visitorData = visitorData;
@@ -360,6 +378,7 @@ async function fetchPlayer(
     videoId,
     contentCheckOk: true,
     racyCheckOk: true,
+    ...(poToken ? { serviceIntegrityDimensions: { poToken } } : {}),
     ...("extra" in cfg ? cfg.extra : {}),
   };
 
@@ -370,7 +389,7 @@ async function fetchPlayer(
 
   if (visitorData) reqHeaders["X-Goog-Visitor-Id"] = visitorData;
 
-  if (accessToken && TV_OAUTH_CLIENTS.has(clientKey)) {
+  if (accessToken) {
     reqHeaders["Authorization"] = `Bearer ${accessToken}`;
     reqHeaders["X-Goog-AuthUser"] = "0";
   }
@@ -398,14 +417,36 @@ export async function GET(request: Request) {
   }
 
   try {
+    const session = await getSession().catch(() => null);
     const userToken = await getAccessToken().catch(() => null);
     const accessToken = userToken ?? await getServerToken();
+    const poTokenMinter = PoTokenMinter.getInstance();
+    const playerTokens = await poTokenMinter.getTokensForPlayer(videoId, session?.visitorData).catch(() => null);
+    const visitorData = playerTokens?.visitorData ?? session?.visitorData;
 
-    // 1. Authenticated path: TV OAuth token
+    // 1. Authenticated / tokenized path: WEB_REMIX with per-video PoToken
+    if (playerTokens?.playerPoToken) {
+      try {
+        const result = await fetchPlayer(videoId, "WEB_REMIX", {
+          visitorData,
+          accessToken: accessToken ?? undefined,
+          poToken: playerTokens.playerPoToken,
+        });
+        if (result.stream && result.playabilityStatus === "OK") {
+          incrementPrimarySuccess();
+          return NextResponse.json(result);
+        }
+      } catch { /* fall through */ }
+    }
+
+    // 2. Authenticated path: TV OAuth token
     if (accessToken) {
       for (const clientKey of ["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"] as const) {
         try {
-          const result = await fetchPlayer(videoId, clientKey, { accessToken });
+          const result = await fetchPlayer(videoId, clientKey, {
+            visitorData,
+            accessToken,
+          });
           if (result.stream && result.playabilityStatus === "OK") {
             incrementPrimarySuccess();
             return NextResponse.json(result);
@@ -414,7 +455,7 @@ export async function GET(request: Request) {
       }
     }
 
-    // 2. Unauthenticated path: Parallel Fast Mirrors (Piped / Invidious)
+    // 3. Unauthenticated path: Parallel Fast Mirrors (Piped / Invidious)
     incrementFallback();
 
     try {
@@ -425,11 +466,11 @@ export async function GET(request: Request) {
       }
     } catch { /* fallback to local clients */ }
 
-    // 3. Fallback: Local InnerTube clients
-    const visitorData = await getVisitorData().catch(() => "");
+    // 4. Fallback: Local InnerTube clients
+    const fallbackVisitorData = visitorData ?? await getVisitorData().catch(() => "");
     for (const clientKey of ["TVHTML5_SIMPLY_EMBEDDED", "ANDROID", "ANDROID_VR", "ANDROID_MUSIC", "IOS"] as const) {
       try {
-        const result = await fetchPlayer(videoId, clientKey, { visitorData: visitorData || undefined });
+        const result = await fetchPlayer(videoId, clientKey, { visitorData: fallbackVisitorData || undefined });
         if (result.stream && result.playabilityStatus === "OK") {
           return NextResponse.json(result);
         }
