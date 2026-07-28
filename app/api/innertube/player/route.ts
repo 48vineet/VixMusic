@@ -4,22 +4,7 @@ import { incrementFallback, incrementPrimarySuccess } from "@/lib/player/fallbac
 import { getAccessToken } from "@/lib/auth/session";
 
 /**
- * Player route — stream URL resolution.
- *
- * The app uses YouTube's TV device-code OAuth client (861556708454-...).
- * Tokens from this client work ONLY with TVHTML5-family InnerTube contexts.
- * WEB_REMIX returns 400. ANDROID/IOS return 400 or LOGIN_REQUIRED.
- *
- * Strategy with OAuth token (logged-in user or YOUTUBE_SERVER_TOKEN env var):
- *   1. TVHTML5  — the correct client for TV OAuth tokens. Returns direct streams.
- *   2. TVHTML5_SIMPLY_EMBEDDED — embed variant, also accepts the TV token.
- *
- * Strategy without OAuth token (unauthenticated, no server token configured):
- *   3. TVHTML5_SIMPLY_EMBEDDED — works from some datacenter IPs unauthenticated.
- *   4. ANDROID  — direct stream URLs without token on non-blocked IPs.
- *   5. ANDROID_VR + visitorData
- *   6. ANDROID_MUSIC
- *   7. IOS (HLS last resort)
+ * Player route — stream URL resolution with fast parallel mirror failover.
  */
 
 // ── Per-client config ─────────────────────────────────────────────────────────
@@ -134,98 +119,100 @@ const CLIENTS = {
   },
 } as const;
 
-// ── TV-family clients that accept the TV OAuth token ─────────────────────────
-// clientId 7 (TVHTML5) and clientId 85 (TVHTML5_SIMPLY_EMBEDDED) are issued
-// under the same TV OAuth client and accept Bearer tokens from it.
 const TV_OAUTH_CLIENTS = new Set<keyof typeof CLIENTS>(["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"]);
 
-// ── Public mirror fallbacks (Piped / Invidious) when datacenter IPs are blocked ────────
+// ── Public mirror fallbacks queried in parallel via Promise.any ───────────────
 const MIRROR_ENDPOINTS = [
   "https://pipedapi.kavin.rocks/streams/",
   "https://api.piped.video/streams/",
   "https://pipedapi.drgns.space/streams/",
+  "https://pipedapi.mha.fi/streams/",
   "https://inv.tux.pizza/api/v1/videos/",
   "https://invidious.nerdvpn.de/api/v1/videos/",
+  "https://invidious.drgns.space/api/v1/videos/",
 ];
 
 async function fetchPublicMirrorStream(videoId: string): Promise<ParsedPlayerResponse | null> {
-  for (const endpoint of MIRROR_ENDPOINTS) {
-    try {
-      const res = await fetch(`${endpoint}${videoId}`, {
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
-        signal: AbortSignal.timeout(5_000),
-      });
-      if (!res.ok) continue;
-      const data = (await res.json()) as Record<string, unknown>;
+  const requests = MIRROR_ENDPOINTS.map(async (endpoint) => {
+    const res = await fetch(`${endpoint}${videoId}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+      signal: AbortSignal.timeout(4_500),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as Record<string, unknown>;
 
-      if (Array.isArray(data.audioStreams) && data.audioStreams.length > 0) {
-        const audioStreams = (
-          data.audioStreams as Array<{ url?: string; mimeType?: string; bitrate?: number }>
-        )
-          .filter((s) => s.url)
-          .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
-        const best = audioStreams[0];
-        if (best?.url) {
-          console.log(`[Player] ${videoId}: Public Piped mirror OK (${endpoint})`);
-          return {
-            song: {
-              id: videoId,
-              videoId,
-              title: (data.title as string) ?? "Track",
-              artists: data.uploader ? [{ id: "", name: data.uploader as string }] : [],
-              duration: String(data.duration ?? 0),
-              explicit: false,
-              isMusicVideo: false,
-            },
-            stream: {
-              url: best.url,
-              mimeType: best.mimeType ?? "audio/webm",
-              bitrate: best.bitrate,
-              clientName: "PIPED_MIRROR",
-            },
-            playabilityStatus: "OK",
-          };
-        }
+    // Piped format
+    if (Array.isArray(data.audioStreams) && data.audioStreams.length > 0) {
+      const audioStreams = (
+        data.audioStreams as Array<{ url?: string; mimeType?: string; bitrate?: number }>
+      )
+        .filter((s) => s.url)
+        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+      const best = audioStreams[0];
+      if (best?.url) {
+        return {
+          song: {
+            id: videoId,
+            videoId,
+            title: (data.title as string) ?? "Track",
+            artists: data.uploader ? [{ id: "", name: data.uploader as string }] : [],
+            duration: String(data.duration ?? 0),
+            explicit: false,
+            isMusicVideo: false,
+          },
+          stream: {
+            url: best.url,
+            mimeType: best.mimeType ?? "audio/webm",
+            bitrate: best.bitrate,
+            clientName: "PIPED_MIRROR",
+          },
+          playabilityStatus: "OK",
+        } as ParsedPlayerResponse;
       }
-
-      if (Array.isArray(data.adaptiveFormats) && data.adaptiveFormats.length > 0) {
-        const audioFormats = (
-          data.adaptiveFormats as Array<{ url?: string; type?: string; bitrate?: string | number }>
-        )
-          .filter(
-            (s) =>
-              s.url &&
-              (s.type?.startsWith("audio/") || s.type?.includes("opus") || s.type?.includes("m4a")),
-          )
-          .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
-        const best = audioFormats[0];
-        if (best?.url) {
-          console.log(`[Player] ${videoId}: Public Invidious mirror OK (${endpoint})`);
-          return {
-            song: {
-              id: videoId,
-              videoId,
-              title: (data.title as string) ?? "Track",
-              artists: data.author ? [{ id: "", name: data.author as string }] : [],
-              duration: String(data.lengthSeconds ?? 0),
-              explicit: false,
-              isMusicVideo: false,
-            },
-            stream: {
-              url: best.url,
-              mimeType: best.type ?? "audio/webm",
-              bitrate: Number(best.bitrate) || undefined,
-              clientName: "INVIDIOUS_MIRROR",
-            },
-            playabilityStatus: "OK",
-          };
-        }
-      }
-    } catch {
-      /* try next mirror */
     }
+
+    // Invidious format
+    if (Array.isArray(data.adaptiveFormats) && data.adaptiveFormats.length > 0) {
+      const audioFormats = (
+        data.adaptiveFormats as Array<{ url?: string; type?: string; bitrate?: string | number }>
+      )
+        .filter(
+          (s) =>
+            s.url &&
+            (s.type?.startsWith("audio/") || s.type?.includes("opus") || s.type?.includes("m4a")),
+        )
+        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      const best = audioFormats[0];
+      if (best?.url) {
+        return {
+          song: {
+            id: videoId,
+            videoId,
+            title: (data.title as string) ?? "Track",
+            artists: data.author ? [{ id: "", name: data.author as string }] : [],
+            duration: String(data.lengthSeconds ?? 0),
+            explicit: false,
+            isMusicVideo: false,
+          },
+          stream: {
+            url: best.url,
+            mimeType: best.type ?? "audio/webm",
+            bitrate: Number(best.bitrate) || undefined,
+            clientName: "INVIDIOUS_MIRROR",
+          },
+          playabilityStatus: "OK",
+        } as ParsedPlayerResponse;
+      }
+    }
+
+    throw new Error("No stream found");
+  });
+
+  try {
+    return await Promise.any(requests);
+  } catch {
+    return null;
   }
-  return null;
 }
 
 // ── visitorData cache ─────────────────────────────────────────────────────────
@@ -250,7 +237,7 @@ async function getVisitorData(): Promise<string> {
           },
           browseId: "FEmusic_home",
         }),
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(5_000),
       },
     );
     const data = await res.json();
@@ -265,9 +252,6 @@ async function getVisitorData(): Promise<string> {
 }
 
 // ── Server-side OAuth token ───────────────────────────────────────────────────
-// Set YOUTUBE_SERVER_TOKEN=<refresh_token> in Vercel env vars.
-// Get the refresh_token by logging in once through the app and reading the
-// session (temporarily log it), or use the /api/auth/poll response.
 
 let _serverAccessToken: string | null = null;
 let _serverTokenExpiresAt = 0;
@@ -288,17 +272,15 @@ async function getServerToken(): Promise<string | null> {
         grant_type: "refresh_token",
         refresh_token: refreshToken,
       }),
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(5_000),
     });
-    if (!res.ok) { console.error(`[Player] Server token refresh HTTP ${res.status}`); return null; }
+    if (!res.ok) return null;
     const data = await res.json() as { access_token?: string; expires_in?: number };
     if (!data.access_token) return null;
     _serverAccessToken = data.access_token;
     _serverTokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
-    console.log("[Player] Server OAuth token refreshed");
     return _serverAccessToken;
-  } catch (err) {
-    console.error("[Player] Server token refresh threw:", err);
+  } catch {
     return null;
   }
 }
@@ -328,14 +310,15 @@ function parsePlayerResponse(
   const hlsUrl = streamingData?.hlsManifestUrl as string | undefined;
   const streamUrl = bestFormat?.url ?? hlsUrl ?? null;
 
-  const thumbnail = videoDetails?.thumbnail as Record<string, unknown> | undefined;
-  const thumbnails = thumbnail?.thumbnails as Array<Record<string, unknown>> | undefined;
+  const thumbnails = videoDetails?.thumbnail
+    ? ((videoDetails.thumbnail as Record<string, unknown>).thumbnails as Array<{ url: string }>)
+    : undefined;
 
   return {
     song: {
       id: videoId,
       videoId,
-      title: (videoDetails?.title as string) ?? "Unknown track",
+      title: (videoDetails?.title as string) ?? "Unknown Track",
       artists: (videoDetails?.author as string)
         ? [{ id: (videoDetails?.channelId as string) ?? "", name: videoDetails?.author as string }]
         : [],
@@ -387,8 +370,6 @@ async function fetchPlayer(
 
   if (visitorData) reqHeaders["X-Goog-Visitor-Id"] = visitorData;
 
-  // Attach the OAuth token ONLY to TV-family clients — that is what the
-  // TV device-code OAuth client (861556708454-...) is authorised for.
   if (accessToken && TV_OAUTH_CLIENTS.has(clientKey)) {
     reqHeaders["Authorization"] = `Bearer ${accessToken}`;
     reqHeaders["X-Goog-AuthUser"] = "0";
@@ -398,7 +379,7 @@ async function fetchPlayer(
     method: "POST",
     headers: reqHeaders,
     body: JSON.stringify(bodyObj),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(6_000),
   });
 
   if (!response.ok) throw new Error(`${clientKey} API returned ${response.status}`);
@@ -420,119 +401,50 @@ export async function GET(request: Request) {
     const userToken = await getAccessToken().catch(() => null);
     const accessToken = userToken ?? await getServerToken();
 
+    // 1. Authenticated path: TV OAuth token
     if (accessToken) {
-      console.log(`[Player] ${videoId}: using ${userToken ? "user" : "server"} OAuth token`);
-    } else {
-      console.warn(`[Player] ${videoId}: no OAuth token — set YOUTUBE_SERVER_TOKEN in Vercel env vars`);
-    }
-
-    // ── Authenticated path: TV OAuth token + TVHTML5 clients ─────────────────
-    if (accessToken) {
-      // Strategy 1: TVHTML5 — the correct client for the TV device-code OAuth token
-      try {
-        const result = await fetchPlayer(videoId, "TVHTML5", { accessToken });
-        if (result.stream && result.playabilityStatus === "OK") {
-          incrementPrimarySuccess();
-          console.log(`[Player] ${videoId}: TVHTML5 OK — "${result.song.title}" (${result.stream.bitrate ?? "HLS"}bps)`);
-          return NextResponse.json(result);
-        }
-        console.warn(`[Player] ${videoId}: TVHTML5 status=${result.playabilityStatus}`);
-      } catch (err) {
-        console.warn(`[Player] ${videoId}: TVHTML5 failed: ${err instanceof Error ? err.message : err}`);
-      }
-
-      // Strategy 2: TVHTML5_SIMPLY_EMBEDDED with token
-      try {
-        const result = await fetchPlayer(videoId, "TVHTML5_SIMPLY_EMBEDDED", { accessToken });
-        if (result.stream && result.playabilityStatus === "OK") {
-          console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (auth) OK — "${result.song.title}"`);
-          return NextResponse.json(result);
-        }
-        console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (auth) status=${result.playabilityStatus}`);
-      } catch (err) {
-        console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (auth) failed: ${err instanceof Error ? err.message : err}`);
+      for (const clientKey of ["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"] as const) {
+        try {
+          const result = await fetchPlayer(videoId, clientKey, { accessToken });
+          if (result.stream && result.playabilityStatus === "OK") {
+            incrementPrimarySuccess();
+            return NextResponse.json(result);
+          }
+        } catch { /* try next */ }
       }
     }
 
-    // ── Unauthenticated fallback path ─────────────────────────────────────────
+    // 2. Unauthenticated path: Parallel Fast Mirrors (Piped / Invidious)
     incrementFallback();
 
     try {
-      const result = await fetchPlayer(videoId, "TVHTML5_SIMPLY_EMBEDDED");
-      if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) OK`);
-        return NextResponse.json(result);
-      }
-      console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) status=${result.playabilityStatus}`);
-    } catch (err) {
-      console.warn(`[Player] ${videoId}: TVHTML5_SIMPLY_EMBEDDED (unauth) failed: ${err instanceof Error ? err.message : err}`);
-    }
-
-    try {
-      const result = await fetchPlayer(videoId, "ANDROID");
-      if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: ANDROID OK`);
-        return NextResponse.json(result);
-      }
-      console.warn(`[Player] ${videoId}: ANDROID status=${result.playabilityStatus}`);
-    } catch (err) {
-      console.warn(`[Player] ${videoId}: ANDROID failed: ${err instanceof Error ? err.message : err}`);
-    }
-
-    try {
-      const visitorData = await getVisitorData().catch(() => "");
-      const result = await fetchPlayer(videoId, "ANDROID_VR", { visitorData: visitorData || undefined });
-      if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: ANDROID_VR OK`);
-        return NextResponse.json(result);
-      }
-      console.warn(`[Player] ${videoId}: ANDROID_VR status=${result.playabilityStatus}`);
-    } catch (err) {
-      console.warn(`[Player] ${videoId}: ANDROID_VR failed: ${err instanceof Error ? err.message : err}`);
-    }
-
-    try {
-      const result = await fetchPlayer(videoId, "ANDROID_MUSIC");
-      if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: ANDROID_MUSIC OK`);
-        return NextResponse.json(result);
-      }
-      console.warn(`[Player] ${videoId}: ANDROID_MUSIC status=${result.playabilityStatus}`);
-    } catch (err) {
-      console.warn(`[Player] ${videoId}: ANDROID_MUSIC failed: ${err instanceof Error ? err.message : err}`);
-    }
-
-    try {
-      const result = await fetchPlayer(videoId, "IOS");
-      if (result.stream && result.playabilityStatus === "OK") {
-        console.log(`[Player] ${videoId}: IOS OK (HLS)`);
-        return NextResponse.json(result);
-      }
-      console.warn(`[Player] ${videoId}: IOS status=${result.playabilityStatus}`);
-    } catch (err) {
-      console.warn(`[Player] ${videoId}: IOS failed: ${err instanceof Error ? err.message : err}`);
-    }
-
-    // ── Public mirror fallback path ──────────────────────────────────────────
-    try {
       const mirrorResult = await fetchPublicMirrorStream(videoId);
-      if (mirrorResult?.stream) {
+      if (mirrorResult?.stream && mirrorResult.playabilityStatus === "OK") {
+        console.log(`[Player] ${videoId}: Fast parallel mirror succeeded (${mirrorResult.stream.clientName})`);
         return NextResponse.json(mirrorResult);
       }
-    } catch (err) {
-      console.warn(`[Player] ${videoId}: Public mirror fallback failed: ${err instanceof Error ? err.message : err}`);
+    } catch { /* fallback to local clients */ }
+
+    // 3. Fallback: Local InnerTube clients
+    const visitorData = await getVisitorData().catch(() => "");
+    for (const clientKey of ["TVHTML5_SIMPLY_EMBEDDED", "ANDROID", "ANDROID_VR", "ANDROID_MUSIC", "IOS"] as const) {
+      try {
+        const result = await fetchPlayer(videoId, clientKey, { visitorData: visitorData || undefined });
+        if (result.stream && result.playabilityStatus === "OK") {
+          return NextResponse.json(result);
+        }
+      } catch { /* try next */ }
     }
 
     return NextResponse.json({
-      song: { id: videoId, videoId, title: "Unavailable", artists: [], duration: "0" },
+      song: { id: videoId, videoId, title: "Unavailable", artists: [], duration: "0", explicit: false, isMusicVideo: false },
       stream: null,
       playabilityStatus: "ERROR",
       error: "All player strategies failed",
     });
   } catch (error) {
-    console.error(`[Player] Unhandled error for ${videoId}:`, error);
     return NextResponse.json({
-      song: { id: videoId, videoId, title: "Error", artists: [], duration: "0" },
+      song: { id: videoId, videoId, title: "Error", artists: [], duration: "0", explicit: false, isMusicVideo: false },
       stream: null,
       playabilityStatus: "ERROR",
       error: error instanceof Error ? error.message : "Failed to resolve stream",
