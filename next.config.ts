@@ -21,6 +21,8 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "i.ytimg.com" },
     ],
   },
+  // Keep native/Node-heavy packages external for Vercel serverless bundles.
+  serverExternalPackages: ["jsdom", "canvas", "bgutils-js", "youtubei.js"],
 };
 
 export default nextConfig;

@@ -101,7 +101,7 @@ export default function SettingsPage() {
                     updateConfig({ eqBands: newBands });
                   }}
                   className="absolute h-32 w-8 cursor-pointer opacity-0"
-                  style={{ writingMode: "bt-lr" as never, appearance: "slider-vertical" as never }}
+                  style={{ writingMode: "bt-lr", appearance: "slider-vertical" } as unknown as React.CSSProperties}
                 />
                 {/* Visual Fader Handle */}
                 <div
