@@ -195,12 +195,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (!state.currentTrack || state.currentTrack.videoId !== song.videoId) {
         return {};
       }
+      const validTitle =
+        song.title &&
+        song.title !== "Unavailable" &&
+        song.title !== "Error" &&
+        song.title !== "Unknown Track"
+          ? song.title
+          : undefined;
+      const validDuration =
+        song.duration && song.duration !== "0" ? song.duration : undefined;
       return {
         currentTrack: {
           ...state.currentTrack,
-          title: song.title ?? state.currentTrack.title,
+          title: validTitle ?? state.currentTrack.title,
           artists: (song.artists?.length ? song.artists : null) ?? state.currentTrack.artists,
-          duration: song.duration ?? state.currentTrack.duration,
+          duration: validDuration ?? state.currentTrack.duration,
           thumbnailUrl: song.thumbnailUrl ?? state.currentTrack.thumbnailUrl,
           album: song.album ?? state.currentTrack.album,
         },

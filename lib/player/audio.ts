@@ -313,7 +313,12 @@ export function useAudioPlayer() {
 
       const payload = (await response.json()) as ParsedPlayerResponse;
 
-      if (payload.song) {
+      if (
+        payload.song &&
+        payload.playabilityStatus !== "ERROR" &&
+        payload.song.title !== "Unavailable" &&
+        payload.song.title !== "Error"
+      ) {
         const store = usePlayerStore.getState();
         if (store.currentTrack?.videoId === payload.song.videoId) {
           store.enrichCurrentTrack(payload.song);
@@ -335,6 +340,16 @@ export function useAudioPlayer() {
           if (song.title) {
             fetchLyricsForTrack(videoId, song.title, artistName, durationSec);
           }
+        }
+      } else {
+        const track = usePlayerStore.getState().currentTrack;
+        if (track?.videoId === videoId && track.title) {
+          const artistName = (track.artists ?? [])
+            .map((a) => a.name.trim())
+            .filter(Boolean)
+            .join(", ");
+          const durationSec = track.duration ? parseInt(track.duration, 10) : 0;
+          fetchLyricsForTrack(videoId, track.title, artistName, durationSec);
         }
       }
     } catch (fetchError) {
