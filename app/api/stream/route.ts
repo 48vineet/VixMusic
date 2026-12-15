@@ -406,13 +406,13 @@ function serveFromBuffer(
     headers.set("Accept-Ranges", "bytes");
     headers.set("Access-Control-Allow-Origin", "*");
     headers.set("Cache-Control", "private, max-age=600");
-    return new NextResponse(buffer.data, { status: 200, headers });
+    return new NextResponse(buffer.data as BodyInit, { status: 200, headers });
   }
 
   // Parse Range header
   const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
   if (!match) {
-    return new NextResponse(buffer.data, {
+    return new NextResponse(buffer.data as BodyInit, {
       status: 200,
       headers: {
         "Content-Type": buffer.mimeType,
@@ -443,7 +443,7 @@ function serveFromBuffer(
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set("Cache-Control", "private, max-age=600");
 
-  return new NextResponse(slice, { status: 206, headers });
+  return new NextResponse(slice as BodyInit, { status: 206, headers });
 }
 
 // ── Upstream Audio Proxy Helper (legacy direct URL mode) ─────────────────────
