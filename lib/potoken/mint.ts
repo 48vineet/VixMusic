@@ -85,6 +85,7 @@ export class PoTokenMinter {
     visitorData?: string,
   ): Promise<{ poToken: string; visitorData: string } | null> {
     try {
+      await this.ensureReady();
       const binding = visitorData ?? this.visitorData;
       if (!binding) return null;
 
@@ -101,7 +102,6 @@ export class PoTokenMinter {
         };
       }
 
-      await this.ensureReady();
       const result = await this.mintToken(binding);
       this.sessionTokenCache = result;
       this.stats.sessionTokenMints++;

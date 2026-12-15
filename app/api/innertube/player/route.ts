@@ -1,5 +1,11 @@
 import { getAccessToken, getSession } from "@/lib/auth/session";
-import { DEFAULT_SIGNATURE_TIMESTAMP } from "@/lib/innertube/constants";
+import {
+  DEFAULT_API_KEY,
+  DEFAULT_SIGNATURE_TIMESTAMP,
+  DEFAULT_VISITOR_DATA,
+  MWEB_USER_AGENT,
+} from "@/lib/innertube/constants";
+import { mintVideoPoToken } from "@/lib/innertube/potoken";
 import type { ParsedPlayerResponse } from "@/lib/innertube/types";
 import {
   incrementFallback,
@@ -7,6 +13,112 @@ import {
 } from "@/lib/player/fallback-stats";
 import { PoTokenMinter } from "@/lib/potoken";
 import { NextResponse } from "next/server";
+import * as vm from "node:vm";
+import Innertube, { ClientType, Player, Platform } from "youtubei.js";
+
+let playerPromise: Promise<Player> | null = null;
+let playerRuntimeInitialized = false;
+
+function youtubePlayerEval(data: { output: string }): Record<string, unknown> {
+  const sandbox: Record<string, unknown> = {
+    console,
+    URL,
+    URLSearchParams,
+    Array,
+    ArrayBuffer,
+    Boolean,
+    Date,
+    Error,
+    JSON,
+    Map,
+    Math,
+    Number,
+    Object,
+    Promise,
+    RangeError,
+    RegExp,
+    Set,
+    String,
+    Symbol,
+    TypeError,
+    Uint8Array,
+    WeakMap,
+    WeakSet,
+    clearInterval,
+    clearTimeout,
+    decodeURIComponent,
+    encodeURIComponent,
+    parseFloat,
+    parseInt,
+    setInterval,
+    setTimeout,
+  };
+
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.document = {};
+  sandbox.navigator = { userAgent: "node" };
+  sandbox.atob = (value: string) =>
+    Buffer.from(value, "base64").toString("binary");
+  sandbox.btoa = (value: string) =>
+    Buffer.from(value, "binary").toString("base64");
+
+  const context = vm.createContext(sandbox);
+  const script = new vm.Script(
+    `${data.output}\nthis.__youtubeiResult = exportedVars;`,
+    {
+      filename: "youtubei-player-eval.js",
+    },
+  );
+
+  script.runInContext(context, { timeout: 5_000 });
+
+  const result = context.__youtubeiResult as
+    | Record<string, unknown>
+    | undefined;
+  if (!result || typeof result !== "object") {
+    throw new Error("Failed to evaluate YouTube player script");
+  }
+
+  return result;
+}
+
+function ensurePlayerRuntime() {
+  if (playerRuntimeInitialized) {
+    return;
+  }
+
+  Platform.load({
+    ...Platform.shim,
+    eval: youtubePlayerEval,
+  });
+  playerRuntimeInitialized = true;
+}
+
+async function getDecipherPlayer(): Promise<Player> {
+  ensurePlayerRuntime();
+  playerPromise ??= Player.create(undefined, Platform.shim.fetch);
+  return playerPromise;
+}
+
+async function decodeFormatUrl(
+  format: Record<string, unknown>,
+): Promise<string | null> {
+  const directUrl = format.url as string | undefined;
+  if (directUrl) return directUrl;
+
+  const signatureCipher = format.signatureCipher as string | undefined;
+  const cipher = format.cipher as string | undefined;
+  if (!signatureCipher && !cipher) return null;
+
+  try {
+    const player = await getDecipherPlayer();
+    return await player.decipher(undefined, signatureCipher, cipher);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Player route — stream URL resolution with fast parallel mirror failover.
@@ -301,10 +413,10 @@ async function getVisitorData(): Promise<string> {
       _visitorDataExpiresAt = Date.now() + VISITOR_DATA_TTL_MS;
       return vd;
     }
-  } catch {
-    /* fall through */
+  } catch (error) {
+    console.warn("[Player] Could not fetch visitor data:", error);
   }
-  return "";
+  return DEFAULT_VISITOR_DATA;
 }
 
 // ── Server-side OAuth token ───────────────────────────────────────────────────
@@ -349,11 +461,11 @@ async function getServerToken(): Promise<string | null> {
 
 // ── Response Parser ───────────────────────────────────────────────────────────
 
-function parsePlayerResponse(
+async function parsePlayerResponse(
   data: Record<string, unknown>,
   videoId: string,
   clientName: string,
-): ParsedPlayerResponse {
+): Promise<ParsedPlayerResponse> {
   const ps = data.playabilityStatus as Record<string, unknown> | undefined;
   const playabilityStatus = ps?.status as string | undefined;
   const videoDetails = data.videoDetails as Record<string, unknown> | undefined;
@@ -368,16 +480,31 @@ function parsePlayerResponse(
   ];
 
   const audioFormats = allFormats
-    .filter((f) => (f.mimeType as string)?.startsWith("audio/") && f.url)
+    .filter(
+      (f) =>
+        (f.mimeType as string)?.startsWith("audio/") ||
+        (f.mimeType as string)?.includes("audio"),
+    )
     .sort(
       (a, b) => ((b.bitrate as number) ?? 0) - ((a.bitrate as number) ?? 0),
     );
 
   const bestFormat = audioFormats[0] as
-    | { url: string; mimeType: string; bitrate: number }
+    | {
+        url?: string;
+        mimeType?: string;
+        bitrate?: number;
+        signatureCipher?: string;
+        cipher?: string;
+        decipher?: () => Promise<string>;
+      }
     | undefined;
   const hlsUrl = streamingData?.hlsManifestUrl as string | undefined;
-  const streamUrl = bestFormat?.url ?? hlsUrl ?? null;
+  let streamUrl = bestFormat?.url ?? hlsUrl ?? null;
+
+  if (!streamUrl && bestFormat) {
+    streamUrl = await decodeFormatUrl(bestFormat);
+  }
 
   const thumbnails = videoDetails?.thumbnail
     ? ((videoDetails.thumbnail as Record<string, unknown>).thumbnails as Array<{
@@ -415,6 +542,7 @@ function parsePlayerResponse(
       : null,
     expiresInSeconds: streamingData?.expiresInSeconds as number | undefined,
     playabilityStatus,
+    playabilityReason: ps?.reason as string | undefined,
   };
 }
 
@@ -451,14 +579,23 @@ async function fetchPlayer(
 
   const clientCtx: Record<string, unknown> = { ...cfg.context };
   if (visitorData) clientCtx.visitorData = visitorData;
+  const isWebRemix = clientKey === "WEB_REMIX";
 
   const bodyObj: Record<string, unknown> = {
-    context: { client: clientCtx },
+    context: {
+      client: clientCtx,
+      ...(isWebRemix
+        ? {
+            request: { internalExperimentFlags: [], useSsl: true },
+            user: { lockedSafetyMode: false },
+          }
+        : {}),
+    },
     videoId,
     contentCheckOk: true,
     racyCheckOk: true,
     ...(poToken ? { serviceIntegrityDimensions: { poToken } } : {}),
-    ...(clientKey === "WEB_REMIX"
+    ...(isWebRemix
       ? {
           playlistId: null,
           playbackContext: {
@@ -466,8 +603,6 @@ async function fetchPlayer(
               signatureTimestamp: DEFAULT_SIGNATURE_TIMESTAMP ?? 20632,
             },
           },
-          request: { internalExperimentFlags: [], useSsl: true },
-          user: { lockedSafetyMode: false },
         }
       : {}),
     ...("extra" in cfg ? cfg.extra : {}),
@@ -485,7 +620,10 @@ async function fetchPlayer(
     reqHeaders["X-Goog-AuthUser"] = "0";
   }
 
-  const response = await fetch(cfg.endpoint, {
+  const endpoint = new URL(cfg.endpoint);
+  endpoint.searchParams.set("key", DEFAULT_API_KEY);
+
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: reqHeaders,
     body: JSON.stringify(bodyObj),
@@ -495,7 +633,102 @@ async function fetchPlayer(
   if (!response.ok)
     throw new Error(`${clientKey} API returned ${response.status}`);
   const data = await response.json();
-  return parsePlayerResponse(data, videoId, clientKey);
+  return await parsePlayerResponse(data, videoId, clientKey);
+}
+
+async function fetchMwebPlayer(
+  videoId: string,
+  visitorData: string | undefined,
+  playerPoToken: string,
+  streamPoToken: string,
+): Promise<ParsedPlayerResponse> {
+  const youtube = await Innertube.create({
+    client_type: ClientType.MWEB,
+    visitor_data: visitorData,
+    user_agent: MWEB_USER_AGENT,
+    po_token: streamPoToken,
+    generate_session_locally: true,
+    retrieve_innertube_config: false,
+    retrieve_player: false,
+    enable_session_cache: false,
+  });
+  const info = await youtube.getBasicInfo(videoId, {
+    client: "MWEB",
+    po_token: playerPoToken,
+  });
+  const playabilityStatus = info.playability_status?.status ?? "OK";
+  const playabilityReason = info.playability_status?.reason;
+  if (playabilityStatus !== "OK") {
+    throw new Error(
+      playabilityReason
+        ? `${playabilityStatus}: ${playabilityReason}`
+        : playabilityStatus,
+    );
+  }
+
+  const formats = [
+    ...(info.streaming_data?.adaptive_formats ?? []),
+    ...(info.streaming_data?.formats ?? []),
+  ]
+    .filter(
+      (format) =>
+        format.has_audio &&
+        !format.has_video &&
+        !format.is_type_otf &&
+        !format.fair_play_key_uri &&
+        !format.drm_track_type &&
+        !format.drm_families?.length &&
+        format.mime_type.toLowerCase().startsWith("audio/") &&
+        Boolean(format.url || format.signature_cipher || format.cipher),
+    )
+    .sort((a, b) => a.bitrate - b.bitrate);
+  const format = formats[formats.length - 1];
+  if (!format) {
+    throw new Error(
+      info.streaming_data?.server_abr_streaming_url
+        ? "YouTube returned only a SABR stream for MWEB"
+        : "MWEB returned no direct audio formats",
+    );
+  }
+
+  const needsPlayer = Boolean(
+    format.signature_cipher ||
+      format.cipher ||
+      (format.url && new URL(format.url).searchParams.has("n")),
+  );
+  let decipherPlayer: Player | undefined;
+  if (needsPlayer) {
+    decipherPlayer = await getDecipherPlayer();
+    decipherPlayer.po_token = streamPoToken;
+  }
+  const streamUrl = await format.decipher(decipherPlayer);
+  if (!streamUrl) {
+    throw new Error("MWEB audio URL could not be deciphered");
+  }
+
+  const video = info.basic_info;
+  return {
+    song: {
+      id: videoId,
+      videoId,
+      title: video.title ?? "Unknown Track",
+      artists: video.author
+        ? [{ id: video.channel_id ?? "", name: video.author }]
+        : [],
+      duration: String(video.duration ?? 0),
+      thumbnailUrl: video.thumbnail?.at(-1)?.url,
+      explicit: false,
+      isMusicVideo: false,
+    },
+    stream: {
+      url: streamUrl,
+      mimeType: format.mime_type,
+      bitrate: format.bitrate,
+      clientName: "MWEB",
+    },
+    playabilityStatus,
+    playabilityReason,
+  };
 }
 
 // ── Route Handler ─────────────────────────────────────────────────────────────
@@ -512,17 +745,31 @@ export async function GET(request: Request) {
     const session = await getSession().catch(() => null);
     const userToken = await getAccessToken().catch(() => null);
     const accessToken = userToken ?? (await getServerToken());
+    const visitorData = session?.visitorData || (await getVisitorData());
     const poTokenMinter = PoTokenMinter.getInstance();
-    const playerTokens = await poTokenMinter
-      .getTokensForPlayer(videoId, session?.visitorData)
+    let playerTokens = await poTokenMinter
+      .getTokensForPlayer(videoId, visitorData || undefined)
       .catch(() => null);
-    const visitorData = playerTokens?.visitorData ?? session?.visitorData;
+    if (!playerTokens) {
+      try {
+        playerTokens = await mintVideoPoToken(videoId, visitorData || undefined);
+      } catch (error) {
+        console.warn("[Player] PoToken fallback failed:", error);
+      }
+    }
+    const requestVisitorData =
+      playerTokens?.visitorData ?? (visitorData || undefined);
+    const errors: string[] = [];
+    if (!playerTokens) {
+      errors.push("PoToken generation unavailable");
+    }
 
-    // 1. Authenticated / tokenized path: WEB_REMIX with per-video PoToken
+    // 1. Tokenized WEB_REMIX playback.
     if (playerTokens?.playerPoToken) {
       try {
         const result = await fetchPlayer(videoId, "WEB_REMIX", {
-          visitorData,
+          visitorData: requestVisitorData,
+          accessToken: accessToken ?? undefined,
           poToken: playerTokens.playerPoToken,
         });
         if (result.stream && result.playabilityStatus === "OK") {
@@ -533,8 +780,34 @@ export async function GET(request: Request) {
           incrementPrimarySuccess();
           return NextResponse.json(result);
         }
-      } catch {
-        /* fall through */
+        errors.push(
+          `WEB_REMIX: no playable stream (status=${result.playabilityStatus ?? "unknown"}${result.playabilityReason ? `, reason=${result.playabilityReason}` : ""})`,
+        );
+      } catch (error) {
+        errors.push(
+          `WEB_REMIX: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+      }
+
+      try {
+        const result = await fetchMwebPlayer(
+          videoId,
+          requestVisitorData,
+          playerTokens.playerPoToken,
+          playerTokens.streamPoToken,
+        );
+        if (result.stream) {
+          result.stream.url = appendStreamPoToken(
+            result.stream.url,
+            playerTokens.streamPoToken,
+          );
+          incrementPrimarySuccess();
+          return NextResponse.json(result);
+        }
+      } catch (error) {
+        errors.push(
+          `MWEB: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
       }
     }
 
@@ -543,7 +816,7 @@ export async function GET(request: Request) {
       for (const clientKey of ["TVHTML5", "TVHTML5_SIMPLY_EMBEDDED"] as const) {
         try {
           const result = await fetchPlayer(videoId, clientKey, {
-            visitorData,
+            visitorData: requestVisitorData,
             accessToken,
           });
           if (result.stream && result.playabilityStatus === "OK") {
@@ -551,8 +824,13 @@ export async function GET(request: Request) {
             incrementPrimarySuccess();
             return NextResponse.json(result);
           }
-        } catch {
-          /* try next */
+          errors.push(
+            `${clientKey}: no playable stream (status=${result.playabilityStatus ?? "unknown"}${result.playabilityReason ? `, reason=${result.playabilityReason}` : ""})`,
+          );
+        } catch (error) {
+          errors.push(
+            `${clientKey}: ${error instanceof Error ? error.message : "unknown error"}`,
+          );
         }
       }
     }
@@ -569,19 +847,20 @@ export async function GET(request: Request) {
         mirrorResult.stream.url = appendStreamPoToken(mirrorResult.stream.url);
         return NextResponse.json(mirrorResult);
       }
-    } catch {
-      /* fallback to local clients */
+      errors.push("mirror: no usable stream");
+    } catch (error) {
+      errors.push(
+        `mirror: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
     }
 
     // 4. Fallback: Local InnerTube clients
-    const fallbackVisitorData =
-      visitorData ?? (await getVisitorData().catch(() => ""));
+    const fallbackVisitorData = requestVisitorData;
     for (const clientKey of [
       "TVHTML5_SIMPLY_EMBEDDED",
       "ANDROID",
       "ANDROID_VR",
       "ANDROID_MUSIC",
-      "IOS",
     ] as const) {
       try {
         const result = await fetchPlayer(videoId, clientKey, {
@@ -591,8 +870,13 @@ export async function GET(request: Request) {
           result.stream.url = appendStreamPoToken(result.stream.url);
           return NextResponse.json(result);
         }
-      } catch {
-        /* try next */
+        errors.push(
+          `${clientKey}: no playable stream (status=${result.playabilityStatus ?? "unknown"}${result.playabilityReason ? `, reason=${result.playabilityReason}` : ""})`,
+        );
+      } catch (error) {
+        errors.push(
+          `${clientKey}: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
       }
     }
 
@@ -608,7 +892,8 @@ export async function GET(request: Request) {
       },
       stream: null,
       playabilityStatus: "ERROR",
-      error: "All player strategies failed",
+      error:
+        errors.length > 0 ? errors.join(" | ") : "All player strategies failed",
     });
   } catch (error) {
     return NextResponse.json({

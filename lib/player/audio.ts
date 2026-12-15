@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  YTPlayerState,
+  type YTPlayerInstance,
+} from "@/components/player/youtube-iframe-player";
 import type { ParsedPlayerResponse } from "@/lib/innertube/types";
-import { addToHistory } from "@/lib/storage";
-
 import { updateMediaSession } from "@/lib/player/media-session";
 import { usePlayerStore } from "@/lib/player/store";
+import { addToHistory } from "@/lib/storage";
 
 // ── Lyrics fetch (module-level, survives component remounts) ─────────────────
 // Keyed by videoId so we never fetch the same song twice in a session.
@@ -20,14 +23,6 @@ export function resetLyricsForTrack(videoId: string) {
 
 /**
  * Strip YouTube title noise that prevents lyrics database matching.
- *
- * Covers common Indian (Bollywood/Punjabi/etc.) and global patterns:
- *   - (Official Music Video), (Official Video), (Official Audio), (Audio), (Lyric Video), (Lyrics)
- *   - (From "Movie"), [From Movie], (OST), (Soundtrack)
- *   - | T-Series, | Tips Music, | Zee Music, | Sony Music, etc.
- *   - feat. / ft. / featuring suffixes in the title
- *   - 4K, HD, HQ quality tags
- *   - Extra whitespace
  */
 function cleanLyricsTitle(title: string): string {
   let clean = title;
@@ -38,7 +33,7 @@ function cleanLyricsTitle(title: string): string {
   // Strip common parenthesised/bracketed noise (case-insensitive)
   clean = clean.replace(
     /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video)?|audio|lyric(?:s)?\s*video|lyric(?:s)?|video|full\s*(?:video|song|audio)|music\s*video|hd|4k|hq|from\s+["']?[^)\]]*["']?|ost|soundtrack|feat(?:uring)?\.?[^)\]]*|ft\.?[^)\]]*)\s*[\)\]]/gi,
-    ""
+    "",
   );
 
   // Strip trailing feat./ft. that wasn't inside brackets
@@ -55,10 +50,10 @@ function cleanLyricsTitle(title: string): string {
  * Strip label/channel names that are not actual performing artists.
  * These commonly appear as the sole "artist" on Indian YouTube music.
  */
-const LABEL_CHANNEL_RE = /^(?:t[-\s]?series|zee\s*music\s*(?:company)?|tips\s*(?:official|music)?|sony\s*music\s*(?:india)?|saregama\s*music|eros\s*now\s*music|speed\s*records?|desi\s*music\s*factory|white\s*hill\s*music|shemaroo\s*music|gaane\s*sune\s*ansune|yrf\s*music|dharmatic\s*entertainment|universal\s*music\s*india|jio\s*music)$/i;
+const LABEL_CHANNEL_RE =
+  /^(?:t[-\s]?series|zee\s*music\s*(?:company)?|tips\s*(?:official|music)?|sony\s*music\s*(?:india)?|saregama\s*music|eros\s*now\s*music|speed\s*records?|desi\s*music\s*factory|white\s*hill\s*music|shemaroo\s*music|gaane\s*sune\s*ansune|yrf\s*music|dharmatic\s*entertainment|universal\s*music\s*india|jio\s*music)$/i;
 
 function cleanArtistForLyrics(artist: string): string {
-  // Split multi-artist string and drop pure label names
   const parts = artist
     .split(/,\s*/)
     .map((p) => p.trim())
@@ -68,15 +63,6 @@ function cleanArtistForLyrics(artist: string): string {
 
 /**
  * Fetch lyrics from all providers via the server-side /api/lyrics route.
- *
- * All providers (BetterLyrics, LrcLib, KuGou) run in parallel server-side,
- * which avoids:
- *   - CORS blocks on direct browser calls to external lyrics APIs
- *   - Browser stripping the User-Agent forbidden header
- *   - Cloudflare 403s that only hit datacenter/server IPs for LrcLib
- *
- * The server returns every provider result found; the client registers
- * them all in the store so the user can switch between provider pills.
  */
 function fetchLyricsForTrack(
   videoId: string,
@@ -92,7 +78,9 @@ function fetchLyricsForTrack(
 
   const cleanTitle = cleanLyricsTitle(title);
   const cleanArtist = cleanArtistForLyrics(artist);
-  console.log(`[Lyrics] Fetching for ${videoId} — "${cleanTitle}" by "${cleanArtist}" (${duration}s)`);
+  console.log(
+    `[Lyrics] Fetching for ${videoId} — "${cleanTitle}" by "${cleanArtist}" (${duration}s)`,
+  );
 
   const params = new URLSearchParams({
     title: cleanTitle,
@@ -109,7 +97,9 @@ function fetchLyricsForTrack(
         usePlayerStore.getState().addLyricsResult(videoId, result);
       }
     })
-    .catch(() => {/* silent */})
+    .catch(() => {
+      /* silent */
+    })
     .finally(() => {
       usePlayerStore.getState().setLyricsDone(videoId);
     });
@@ -129,56 +119,143 @@ export function refetchLyricsForTrack(
   fetchLyricsForTrack(videoId, title, artist, duration);
 }
 
-// ── Module-level singleton Audio element ────────────────────────────────────
-// A single HTMLAudioElement shared across all hook invocations so there is
-// never more than one playing at the same time, regardless of how many
-// components call useAudioPlayer().
+// ── Module-level singleton YT.Player reference & event bridge ───────────────
 
-let _audio: HTMLAudioElement | null = null;
-
-function getAudio(): HTMLAudioElement {
-  if (!_audio && typeof window !== "undefined") {
-    _audio = new Audio();
-    _audio.preload = "auto";
-  }
-  // Caller must guard against null on SSR
-  return _audio!;
-}
-
-// Shared state subscriptions — stored outside React so every hook instance
-// reads from the same source without duplicating event listeners.
+let _ytPlayer: YTPlayerInstance | null = null;
+let _ytPlayerReady = false;
 
 type TimeListener = (time: number) => void;
 type DurationListener = (dur: number) => void;
+type ErrorListener = (err: string | null) => void;
 
 const timeListeners = new Set<TimeListener>();
 const durationListeners = new Set<DurationListener>();
-let _listenersAttached = false;
+const errorListeners = new Set<ErrorListener>();
 
-function attachAudioListeners() {
-  if (_listenersAttached || typeof window === "undefined") return;
-  _listenersAttached = true;
+let _lastError: string | null = null;
+let _pollTimer: number | null = null;
 
-  const audio = getAudio();
+function broadcastTime(t: number) {
+  for (const l of timeListeners) l(t);
+}
 
-  audio.addEventListener("timeupdate", () => {
-    const t = audio.currentTime ?? 0;
-    for (const l of timeListeners) l(t);
-  });
+function broadcastDuration(d: number) {
+  for (const l of durationListeners) l(d);
+}
 
-  audio.addEventListener("loadedmetadata", () => {
-    const d = audio.duration ?? 0;
-    for (const l of durationListeners) l(d);
-  });
+function broadcastError(err: string | null) {
+  _lastError = err;
+  for (const l of errorListeners) l(err);
+}
 
-  audio.addEventListener("ended", () => {
-    usePlayerStore.getState().next();
-  });
+function startTimePoller() {
+  if (typeof window === "undefined" || _pollTimer !== null) return;
+  _pollTimer = window.setInterval(() => {
+    if (!_ytPlayer || !_ytPlayerReady) return;
+    try {
+      const t = _ytPlayer.getCurrentTime();
+      if (typeof t === "number" && isFinite(t)) {
+        broadcastTime(t);
+      }
+      const d = _ytPlayer.getDuration();
+      if (typeof d === "number" && isFinite(d) && d > 0) {
+        broadcastDuration(d);
+      }
+    } catch {
+      // Ignore transient calls while iframe initializes
+    }
+  }, 250);
+}
 
-  audio.addEventListener("error", () => {
-    const mediaError = audio.error;
-    console.error("[ArchiveTune] Audio error:", mediaError?.code, mediaError?.message);
-  });
+export function registerYouTubePlayer(player: YTPlayerInstance) {
+  _ytPlayer = player;
+  _ytPlayerReady = true;
+  broadcastError(null);
+  startTimePoller();
+
+  try {
+    const d = player.getDuration();
+    if (typeof d === "number" && isFinite(d) && d > 0) {
+      broadcastDuration(d);
+    }
+  } catch {
+    // ignore
+  }
+
+  const state = usePlayerStore.getState();
+  try {
+    player.setVolume(Math.round(Math.max(0, Math.min(1, state.volume)) * 100));
+    if (state.isMuted) {
+      player.mute();
+    } else {
+      player.unMute();
+    }
+    if (state.isPlaying) {
+      player.playVideo();
+    } else {
+      player.pauseVideo();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function unregisterYouTubePlayer() {
+  _ytPlayer = null;
+  _ytPlayerReady = false;
+}
+
+export function handleYouTubeStateChange(
+  ytState: number,
+  player: YTPlayerInstance,
+) {
+  _ytPlayer = player;
+  _ytPlayerReady = true;
+
+  try {
+    const d = player.getDuration();
+    if (typeof d === "number" && isFinite(d) && d > 0) {
+      broadcastDuration(d);
+    }
+    const t = player.getCurrentTime();
+    if (typeof t === "number" && isFinite(t)) {
+      broadcastTime(t);
+    }
+  } catch {
+    // ignore
+  }
+
+  const store = usePlayerStore.getState();
+
+  switch (ytState) {
+    case YTPlayerState.PLAYING:
+      broadcastError(null);
+      if (!store.isPlaying) {
+        store.play();
+      }
+      break;
+    case YTPlayerState.PAUSED:
+      if (store.isPlaying) {
+        store.pause();
+      }
+      break;
+    case YTPlayerState.ENDED:
+      store.next();
+      break;
+    default:
+      break;
+  }
+}
+
+export function handleYouTubeFatalError(message: string) {
+  console.error("[ArchiveTune] YouTube IFrame Player error:", message);
+  broadcastError(message);
+  const store = usePlayerStore.getState();
+  store.pause();
+  setTimeout(() => {
+    const s = usePlayerStore.getState();
+    if (!s.isPlaying) s.next();
+  }, 3000);
 }
 
 // ── Hook ────────────────────────────────────────────────────────────────────
@@ -195,163 +272,149 @@ export function useAudioPlayer() {
 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(_lastError);
 
-  // currentTrack ref so the loadTrack callback can skip re-loading the same track
   const currentTrackRef = useRef("");
 
-  // Attach singleton audio listeners once per page load
   useEffect(() => {
-    attachAudioListeners();
+    startTimePoller();
 
     const onTime: TimeListener = (t) => setCurrentTime(t);
     const onDur: DurationListener = (d) => setDuration(d);
+    const onErr: ErrorListener = (err) => setError(err);
 
     timeListeners.add(onTime);
     durationListeners.add(onDur);
+    errorListeners.add(onErr);
 
     return () => {
       timeListeners.delete(onTime);
       durationListeners.delete(onDur);
+      errorListeners.delete(onErr);
     };
   }, []);
 
-  // Load track when currentTrack changes
-  const loadTrack = useCallback(async (videoId: string) => {
-    const audio = getAudio();
-    if (!audio) return;
-    setError(null);
-
-    console.log("[ArchiveTune] Loading track:", videoId);
+  // Fetch track metadata (scrubbed via /api/stream?mode=json) & lyrics
+  const loadTrackMetadata = useCallback(async (videoId: string) => {
+    broadcastError(null);
+    broadcastTime(0);
+    broadcastDuration(0);
 
     try {
-      const response = await fetch(`/api/innertube/player?videoId=${encodeURIComponent(videoId)}`);
+      let response = await fetch(
+        `/api/stream?videoId=${encodeURIComponent(videoId)}&mode=json`,
+      );
+      if (!response.ok) {
+        response = await fetch(
+          `/api/innertube/player?videoId=${encodeURIComponent(videoId)}`,
+        );
+      }
+      if (!response.ok) return;
+
       const payload = (await response.json()) as ParsedPlayerResponse;
 
-      console.log("[ArchiveTune] Player response:", {
-        hasStream: !!payload.stream,
-        streamUrl: payload.stream?.url?.substring(0, 80),
-        mimeType: payload.stream?.mimeType,
-        playabilityStatus: payload.playabilityStatus,
-        song: payload.song?.title,
-      });
-
-      // Enrich the current track in the store with the full metadata returned by
-      // the player endpoint (title, artists, duration in seconds, thumbnailUrl).
-      // Cards parsed from browse/search often have duration=undefined; videoDetails
-      // always has lengthSeconds.
       if (payload.song) {
         const store = usePlayerStore.getState();
         if (store.currentTrack?.videoId === payload.song.videoId) {
           store.enrichCurrentTrack(payload.song);
 
-          // Kick off lyrics fetch now that we have clean title, artist, duration
-          // from videoDetails. Strip "- Topic" channel suffix before querying.
           const song = payload.song;
           const artistName = (song.artists ?? [])
-            .map((a) => a.name.replace(/\s*-\s*Topic$/i, "").replace(/\s*-?\s*Vevo$/i, "").trim())
+            .map((a) =>
+              a.name
+                .replace(/\s*-\s*Topic$/i, "")
+                .replace(/\s*-?\s*Vevo$/i, "")
+                .trim(),
+            )
             .filter(Boolean)
             .join(", ");
           const durationSec = song.duration ? parseInt(song.duration, 10) : 0;
+          if (durationSec > 0) {
+            broadcastDuration(durationSec);
+          }
           if (song.title) {
             fetchLyricsForTrack(videoId, song.title, artistName, durationSec);
           }
         }
       }
-
-      if (!payload.stream?.url) {
-        const msg = `No stream URL returned. Status: ${payload.playabilityStatus ?? "unknown"}`;
-        console.error("[ArchiveTune]", msg);
-        setError(msg);
-        return;
-      }
-
-      // Determine streaming strategy based on client that generated the URL
-      const streamUrl = payload.stream.url;
-      const clientName = payload.stream.clientName ?? "";
-      let finalUrl: string;
-
-      if (streamUrl.includes("googlevideo.com")) {
-        // All googlevideo.com URLs are IP-locked to the server that fetched them.
-        // They MUST be proxied — direct browser fetch will get 403 because the
-        // request comes from a different IP than the Vercel function that got the URL.
-        // Pass clientName so the proxy uses the correct User-Agent for each client.
-        finalUrl = `/api/stream?url=${encodeURIComponent(streamUrl)}&client=${encodeURIComponent(clientName)}`;
-      } else {
-        // HLS manifests, Piped, Invidious — load directly
-        finalUrl = streamUrl;
-      }
-
-      console.log(`[ArchiveTune] Playing via ${finalUrl.startsWith("/api") ? "proxy" : "direct"} (${clientName}): ${streamUrl.substring(0, 60)}...`);
-
-      audio.src = finalUrl;
-      audio.load();
-
-      try {
-        await audio.play();
-        usePlayerStore.getState().play();
-      } catch (playError) {
-        console.error("[ArchiveTune] Play failed:", playError);
-        setError("Click play to start (autoplay blocked by browser)");
-      }
     } catch (fetchError) {
-      console.error("[ArchiveTune] Fetch failed:", fetchError);
-      setError(`Failed to load track: ${fetchError}`);
+      console.warn("[ArchiveTune] Metadata fetch warning:", fetchError);
     }
   }, []);
 
-  // When currentTrack changes, load new track
+  // When currentTrack changes, reset state, fetch metadata/lyrics, and wire MediaSession
   useEffect(() => {
     if (!currentTrack?.videoId) return;
     if (currentTrackRef.current === currentTrack.videoId) return;
     currentTrackRef.current = currentTrack.videoId;
 
-    void loadTrack(currentTrack.videoId);
+    const initialDuration = currentTrack.duration
+      ? parseInt(currentTrack.duration, 10)
+      : 0;
+    if (initialDuration > 0 && isFinite(initialDuration)) {
+      setDuration(initialDuration);
+    }
+
+    void loadTrackMetadata(currentTrack.videoId);
 
     addToHistory(currentTrack);
 
     updateMediaSession(currentTrack, {
       onPlay: () => {
-        void getAudio()?.play();
+        if (_ytPlayer && _ytPlayerReady) {
+          _ytPlayer.playVideo();
+        }
         play();
       },
       onPause: () => {
-        getAudio()?.pause();
+        if (_ytPlayer && _ytPlayerReady) {
+          _ytPlayer.pauseVideo();
+        }
         pause();
       },
       onNext: next,
       onPrevious: previous,
     });
-  }, [currentTrack, loadTrack, next, pause, play, previous]);
+  }, [currentTrack, loadTrackMetadata, next, pause, play, previous]);
 
-  // Volume / mute changes
+  // Volume / mute changes -> YT.Player
   useEffect(() => {
-    const audio = getAudio();
-    if (!audio) return;
-    audio.volume = volume;
-    audio.muted = isMuted;
+    if (!_ytPlayer || !_ytPlayerReady) return;
+    try {
+      _ytPlayer.setVolume(Math.round(Math.max(0, Math.min(1, volume)) * 100));
+      if (isMuted) {
+        _ytPlayer.mute();
+      } else {
+        _ytPlayer.unMute();
+      }
+    } catch {
+      // ignore
+    }
   }, [volume, isMuted]);
 
-  // Play/pause toggle (without reloading track)
+  // Play/pause toggle -> YT.Player
   useEffect(() => {
-    const audio = getAudio();
-    if (!audio?.src) return;
-
-    if (isPlaying) {
-      void audio.play().catch(() => {
-        // Silent catch — might fail if no src yet
-      });
-    } else {
-      audio.pause();
+    if (!_ytPlayer || !_ytPlayerReady) return;
+    try {
+      if (isPlaying) {
+        _ytPlayer.playVideo();
+      } else {
+        _ytPlayer.pauseVideo();
+      }
+    } catch {
+      // ignore
     }
   }, [isPlaying]);
 
   const seek = useCallback((time: number) => {
-    const audio = getAudio();
-    if (audio) {
-      audio.currentTime = time;
-      setCurrentTime(time);
+    if (_ytPlayer && _ytPlayerReady) {
+      try {
+        _ytPlayer.seekTo(time, true);
+      } catch {
+        // ignore
+      }
     }
+    broadcastTime(time);
   }, []);
 
   return { currentTime, duration, error, seek };

@@ -235,18 +235,23 @@ export async function generateFullPoToken(visitorData: string): Promise<string> 
  * Uses caching to avoid regenerating tokens on every request.
  * Falls back from full token to cold-start token on failure.
  */
-export async function getPoTokenSession(): Promise<PoTokenSession> {
+export async function getPoTokenSession(
+  visitorDataOverride?: string,
+): Promise<PoTokenSession> {
   // Return cached session if still valid
   if (cachedSession) {
     const age = Date.now() - cachedSession.createdAt;
     const ttlMs = cachedSession.ttlSeconds * 1000;
-    if (age < ttlMs - TOKEN_REFRESH_BUFFER_MS) {
+    if (
+      age < ttlMs - TOKEN_REFRESH_BUFFER_MS &&
+      (!visitorDataOverride || cachedSession.visitorData === visitorDataOverride)
+    ) {
       return cachedSession;
     }
   }
 
   // Generate new session
-  const visitorData = await fetchVisitorData();
+  const visitorData = visitorDataOverride ?? (await fetchVisitorData());
 
   let poToken: string;
   let ttlSeconds = 3600; // 1 hour default for cold-start
@@ -278,13 +283,15 @@ export async function getPoTokenSession(): Promise<PoTokenSession> {
  * Mint a per-video poToken.
  * For WEB_REMIX, the player request needs a poToken bound to the video ID.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function mintVideoPoToken(videoId: string): Promise<{
+export async function mintVideoPoToken(
+  videoId: string,
+  visitorData?: string,
+): Promise<{
   playerPoToken: string;
   streamPoToken: string;
   visitorData: string;
 }> {
-  const session = await getPoTokenSession();
+  const session = await getPoTokenSession(visitorData);
 
   // For cold-start tokens, both player and stream use the same token.
   // When full BotGuard is working, videoId will be used for per-video minting.

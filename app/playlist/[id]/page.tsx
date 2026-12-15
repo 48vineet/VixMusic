@@ -1,4 +1,5 @@
 import { SongCard } from "@/components/cards/song-card";
+import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Song } from "@/lib/models/types";
 import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
@@ -66,8 +67,7 @@ export default async function PlaylistPage({
       <section className="flex gap-6 rounded-[2rem] bg-[var(--color-surface)] p-6">
         {data?.thumbnailUrl && (
           <div className="h-40 w-40 shrink-0 overflow-hidden rounded-2xl">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={data.thumbnailUrl} alt={data.title} className="h-full w-full object-cover" />
+            <Thumbnail src={data.thumbnailUrl} alt={data.title} className="h-full w-full object-cover" />
           </div>
         )}
         <div className="flex flex-col justify-end">

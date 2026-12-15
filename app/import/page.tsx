@@ -4,6 +4,7 @@ import { useState } from "react";
 import { extractPlaylistId } from "@/lib/spotify";
 import type { SpotifyTrack, SpotifyPlaylistInfo } from "@/lib/spotify";
 import { SongCard } from "@/components/cards/song-card";
+import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Song } from "@/lib/models/types";
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -116,8 +117,7 @@ export default function SpotifyImportPage() {
       {info && (
         <div className="flex items-center gap-5 rounded-2xl border border-white/[0.03] bg-white/[0.02] p-5">
           {info.thumbnailUrl && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={info.thumbnailUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover shadow-2xl" />
+            <Thumbnail src={info.thumbnailUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover shadow-2xl" />
           )}
           <div className="min-w-0">
             <h2 className="truncate text-xl font-semibold text-white">{info.title}</h2>

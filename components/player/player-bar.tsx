@@ -1,8 +1,16 @@
 "use client";
 
-import { useAudioPlayer } from "@/lib/player/audio";
+import {
+  handleYouTubeFatalError,
+  handleYouTubeStateChange,
+  registerYouTubePlayer,
+  unregisterYouTubePlayer,
+  useAudioPlayer,
+} from "@/lib/player/audio";
 import { usePlayerStore } from "@/lib/player/store";
 import { LyricsPanel } from "@/components/player/lyrics-panel";
+import { YouTubeIframePlayer } from "@/components/player/youtube-iframe-player";
+import { Thumbnail } from "@/components/ui/thumbnail";
 
 // ── Icons ────────────────────────────────────────────────────────────────────
 
@@ -194,8 +202,7 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
     <div className="fixed inset-0 z-30 overflow-hidden bg-[var(--color-background)]">
       {/* Ambient artwork glow — reacts to the current track */}
       <div className="pointer-events-none absolute inset-0">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Thumbnail
           src={getHighResThumbnail(currentTrack)}
           alt=""
           aria-hidden="true"
@@ -228,8 +235,7 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
           }`}
         >
           <div className="aspect-square overflow-hidden rounded-[1.75rem] bg-white/5 shadow-2xl shadow-black/60 ring-1 ring-white/10">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <Thumbnail
               src={getHighResThumbnail(currentTrack)}
               alt={currentTrack.title}
               className="h-full w-full object-cover"
@@ -319,6 +325,7 @@ export function PlayerBar() {
   const next = usePlayerStore((state) => state.next);
   const previous = usePlayerStore((state) => state.previous);
   const volume = usePlayerStore((state) => state.volume);
+  const isMuted = usePlayerStore((state) => state.isMuted);
   const setVolume = usePlayerStore((state) => state.setVolume);
   const toggleQueue = usePlayerStore((state) => state.toggleQueue);
   const toggleExpanded = usePlayerStore((state) => state.toggleExpanded);
@@ -329,6 +336,15 @@ export function PlayerBar() {
 
   return (
     <>
+      <YouTubeIframePlayer
+        videoId={currentTrack?.videoId ?? null}
+        volume={volume}
+        isMuted={isMuted}
+        onPlayerReady={registerYouTubePlayer}
+        onPlayerDestroyed={unregisterYouTubePlayer}
+        onStateChange={handleYouTubeStateChange}
+        onFatalError={handleYouTubeFatalError}
+      />
       <FullPlayer currentTime={currentTime} duration={duration} seek={seek} />
       <QueueSheet />
 
@@ -343,12 +359,11 @@ export function PlayerBar() {
               className="group flex min-w-0 flex-1 items-center gap-4 text-left"
             >
               <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-white/5 transition-opacity group-hover:opacity-80">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Thumbnail
                   src={
                     currentTrack
                       ? getPlayerBarThumbnail(currentTrack)
-                      : "https://placehold.co/96x96/1a1a1a/ffffff?text=%E2%99%AA"
+                      : undefined
                   }
                   alt={currentTrack?.title ?? "No track"}
                   className="h-full w-full object-cover"

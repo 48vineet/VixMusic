@@ -317,8 +317,10 @@ export interface PlayerStream {
 export interface ParsedPlayerResponse {
   song: Song;
   stream: PlayerStream | null;
+  error?: string;
   expiresInSeconds?: string | number;
   playabilityStatus?: string;
+  playabilityReason?: string;
 }
 
 export interface PageMetadata {

@@ -1,6 +1,7 @@
 import { AlbumCard } from "@/components/cards/album-card";
 import { ArtistCard } from "@/components/cards/artist-card";
 import { SongCard } from "@/components/cards/song-card";
+import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Album, Artist, HomeSection, Song } from "@/lib/models/types";
 import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
@@ -42,8 +43,7 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
       <section className="flex gap-6 rounded-[2rem] bg-[var(--color-surface)] p-6">
         {data?.thumbnailUrl && (
           <div className="h-32 w-32 shrink-0 overflow-hidden rounded-full">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={data.thumbnailUrl} alt={data.name} className="h-full w-full object-cover" />
+            <Thumbnail src={data.thumbnailUrl} alt={data.name} className="h-full w-full object-cover" />
           </div>
         )}
         <div className="flex flex-col justify-end">

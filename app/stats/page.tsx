@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Song } from "@/lib/models/types";
 
 interface ListeningStats {
@@ -123,8 +124,7 @@ export default function StatsPage() {
                 </span>
                 <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white/5">
                   {song.thumbnailUrl && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={song.thumbnailUrl} alt="" className="h-full w-full object-cover" />
+                    <Thumbnail src={song.thumbnailUrl} alt="" className="h-full w-full object-cover" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">

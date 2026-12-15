@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Album, Artist, Playlist, Song } from "@/lib/models/types";
 import { usePlayerStore } from "@/lib/player/store";
 import { useLoginModal } from "@/components/auth/login-modal-context";
+import { Thumbnail } from "@/components/ui/thumbnail";
 
 function hexToRgba(hex: string, alpha: number) {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -26,8 +27,7 @@ function Artwork({ src, alt, tileColor }: { src?: string; alt: string; tileColor
   }
   return (
     <div className="aspect-square w-full overflow-hidden rounded-xl bg-white/[0.03]">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src ?? "https://placehold.co/400x400/1a1a1a/ffffff?text=ArchiveTune"} alt={alt} className="h-full w-full object-cover" />
+      <Thumbnail src={src} alt={alt} className="h-full w-full object-cover" />
     </div>
   );
 }
@@ -43,8 +43,7 @@ export function SongCard({ song, queue }: { song: Song; queue?: Song[] }) {
       className="group flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors duration-150 hover:bg-white/[0.04]"
     >
       <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/[0.03]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={song.thumbnailUrl || `https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg`} alt={song.title} className="h-full w-full object-cover" />
+        <Thumbnail src={song.thumbnailUrl || `https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg`} alt={song.title} className="h-full w-full object-cover" />
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium text-white/90">{song.title}</p>
