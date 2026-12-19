@@ -92,9 +92,9 @@ export function LoginModal() {
         {/* Header */}
         <div className="px-7 pt-7 pb-5 text-center">
           <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/25 mb-2">Sign in (Optional)</p>
-          <h2 className="text-xl font-bold text-white">Connect YouTube Account</h2>
+          <h2 className="text-xl font-bold text-white">Connect your account</h2>
           <p className="mt-2 text-sm text-white/40 leading-relaxed">
-            Optionally sign in to sync your YouTube Music library, playlists, and history.
+            Optionally sign in to sync your music library, playlists, and history.
           </p>
         </div>
 
@@ -178,7 +178,7 @@ export function LoginModal() {
         {/* Footer */}
         <div className="px-7 pb-5 text-center">
           <p className="text-[9px] leading-relaxed text-white/10 uppercase tracking-wider">
-            ArchiveTune uses official YouTube device authentication. Your password is never seen or stored.
+            VixMusic never sees or stores your password.
           </p>
         </div>
 

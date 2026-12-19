@@ -92,7 +92,7 @@ export default function SpotifyImportPage() {
       {/* Input Section */}
       <div className="flex flex-col gap-4">
         <p className="text-sm text-white/40">
-          Paste a Spotify playlist URL to find matching tracks on YouTube Music.
+          Paste a Spotify playlist URL to find matching tracks in your music library.
         </p>
         <div className="flex gap-3">
           <input
@@ -136,7 +136,7 @@ export default function SpotifyImportPage() {
               disabled={searching}
               className="rounded-full bg-[var(--color-accent)] px-5 py-2 text-xs font-bold uppercase tracking-wider text-white transition-transform active:scale-95 disabled:opacity-50"
             >
-              {searching ? "Searching..." : "Find on YouTube Music"}
+              {searching ? "Searching..." : "Find matches"}
             </button>
           </div>
           <div className="flex flex-col gap-1">
@@ -159,7 +159,7 @@ export default function SpotifyImportPage() {
       {matchedSongs.length > 0 && (
         <section className="space-y-6">
           <SectionLabel>
-            Matched on YouTube Music ({matchedSongs.length}/{tracks.length})
+            Matched tracks ({matchedSongs.length}/{tracks.length})
           </SectionLabel>
           <div className="flex flex-col gap-2">
             {matchedSongs.map((song) => (

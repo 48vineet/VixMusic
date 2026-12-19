@@ -248,7 +248,7 @@ export function handleYouTubeStateChange(
 }
 
 export function handleYouTubeFatalError(message: string) {
-  console.error("[ArchiveTune] YouTube IFrame Player error:", message);
+  console.error("[VixMusic] Player error:", message);
   broadcastError(message);
   const store = usePlayerStore.getState();
   store.pause();
@@ -353,7 +353,7 @@ export function useAudioPlayer() {
         }
       }
     } catch (fetchError) {
-      console.warn("[ArchiveTune] Metadata fetch warning:", fetchError);
+      console.warn("[VixMusic] Metadata fetch warning:", fetchError);
     }
   }, []);
 

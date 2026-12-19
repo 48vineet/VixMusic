@@ -65,7 +65,7 @@ let iframeApiPromise: Promise<YTNamespace> | null = null;
 
 export function loadYouTubeIframeApi(): Promise<YTNamespace> {
   if (typeof window === "undefined") {
-    return Promise.reject(new Error("YouTube IFrame API requires browser"));
+    return Promise.reject(new Error("Player API requires a browser"));
   }
 
   if (window.YT && typeof window.YT.Player === "function") {
@@ -101,7 +101,7 @@ export function loadYouTubeIframeApi(): Promise<YTNamespace> {
       tag.async = true;
       tag.onerror = () => {
         iframeApiPromise = null;
-        reject(new Error("Failed to load YouTube IFrame Player API"));
+        reject(new Error("Failed to load player API"));
       };
       const firstScriptTag = document.getElementsByTagName("script")[0];
       if (firstScriptTag?.parentNode) {
@@ -139,7 +139,7 @@ function describeYtError(code: number): string {
     case 150:
       return "Playback restricted by video owner";
     default:
-      return `YouTube player error (${code})`;
+      return `Player error (${code})`;
   }
 }
 
@@ -280,7 +280,7 @@ export function YouTubeIframePlayer({
           callbacksRef.current.onFatalError(
             err instanceof Error
               ? err.message
-              : "Failed to initialize YouTube player",
+              : "Failed to initialize player",
           );
         }
       }

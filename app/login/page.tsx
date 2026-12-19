@@ -78,7 +78,7 @@ export default function LoginPage() {
       {/* Header Section */}
       <header className="text-center space-y-3">
         <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/30">Authentication</p>
-        <h1 className="text-4xl font-bold tracking-tight text-white">Sign in with YouTube</h1>
+        <h1 className="text-4xl font-bold tracking-tight text-white">Connect your account</h1>
         <p className="mx-auto max-w-sm text-sm leading-relaxed text-white/40">
           Connect your Google account to sync your library and personal recommendations.
         </p>
@@ -177,7 +177,7 @@ export default function LoginPage() {
       {/* Footer Disclaimer */}
       <footer className="mt-8 max-w-xs text-center">
         <p className="text-[10px] leading-relaxed font-medium uppercase tracking-wider text-white/10">
-          ArchiveTune uses official YouTube device authentication. Your password is never seen or stored.
+          VixMusic never sees or stores your password.
         </p>
       </footer>
     </div>

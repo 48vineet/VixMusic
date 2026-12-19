@@ -167,13 +167,13 @@ export default function LibraryPage() {
         {loggedIn === true && (
           <p className="flex items-center gap-1.5 text-xs text-white/40">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-green-400" />
-            Synced with your YouTube Music account
+            Synced with your account
           </p>
         )}
         {loggedIn === false && (
           <p className="text-xs text-white/40">
             <Link href="/login" className="text-[var(--color-accent)] underline underline-offset-2">
-              Sign in with YouTube
+              Sign in to sync
             </Link>{" "}to sync your liked songs and history
           </p>
         )}
@@ -266,12 +266,12 @@ export default function LibraryPage() {
             </p>
             <p className="text-sm text-white/40">
               {tab === "liked"
-                ? (loggedIn ? "Like songs on YouTube Music to see them here." : "Tap the ♥ in the player, or sign in to sync from YouTube.")
-                : (loggedIn ? "Play music on YouTube Music to build your history." : "Songs you listen to will appear here automatically.")}
+                ? (loggedIn ? "Like songs to see them here." : "Tap the ♥ in the player, or sign in to sync your library.")
+                : (loggedIn ? "Play music to build your history." : "Songs you listen to will appear here automatically.")}
             </p>
             {loggedIn === false && (
               <Link href="/login" className="mt-2 rounded-full border border-white/15 px-5 py-2 text-sm text-white/60 hover:text-white">
-                Sign in with YouTube
+                Sign in to sync
               </Link>
             )}
           </div>

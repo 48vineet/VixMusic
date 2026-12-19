@@ -40,12 +40,12 @@ export function SongCard({ song, queue }: { song: Song; queue?: Song[] }) {
     <button
       type="button"
       onClick={() => requireAuth(() => playTrack(song, queue))}
-      className="group flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors duration-150 hover:bg-white/[0.04]"
+      className="group flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-xl p-2 text-left transition-colors duration-150 hover:bg-white/[0.04]"
     >
       <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/[0.03]">
         <Thumbnail src={song.thumbnailUrl || `https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg`} alt={song.title} className="h-full w-full object-cover" />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 overflow-hidden">
         <p className="truncate text-[13px] font-medium text-white/90">{song.title}</p>
         <p className="truncate text-[12px] text-white/40">{song.artists.map((artist) => artist.name).join(", ") || "Unknown artist"}</p>
       </div>

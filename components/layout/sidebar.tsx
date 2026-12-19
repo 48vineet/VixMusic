@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   Home,
-  Search,
   Compass,
   TrendingUp,
   Disc3,
@@ -17,12 +16,14 @@ import {
   LogOut,
   LogIn,
   X,
+  Music2,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { useMobileMenu } from "./mobile-menu-context";
 
 const mainLinks = [
   { href: "/", label: "Home", icon: Home },
-  { href: "/search", label: "Search", icon: Search },
   { href: "/explore", label: "Explore", icon: Compass },
   { href: "/charts", label: "Charts", icon: TrendingUp },
   { href: "/new-releases", label: "New Releases", icon: Disc3 },
@@ -73,7 +74,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex flex-col px-4 py-5">
       {/* Logo — text only */}
       <Link href="/" onClick={onNavigate} className="mb-7 px-3 text-xl font-semibold tracking-tight text-white">
-        ArchiveTune
+        VixMusic
       </Link>
 
       {/* Main nav */}
@@ -168,7 +169,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium text-white/40 transition-colors duration-150 hover:bg-white/[0.04] hover:text-white/65"
           >
             <LogIn size={18} strokeWidth={1.5} />
-            Sign in with YouTube
+            Sign in to sync
           </Link>
         )}
       </div>
@@ -181,14 +182,83 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 export function Sidebar() {
   return (
     <>
-      {/* Desktop — always visible */}
-      <aside className="hidden w-60 shrink-0 md:flex md:flex-col">
-        <SidebarContent />
-      </aside>
+      <DesktopRail />
 
       {/* Mobile — overlay */}
       <MobileSidebar />
     </>
+  );
+}
+
+function DesktopRail() {
+  const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(true);
+  const { user } = useCurrentUser();
+  const links = [...mainLinks, ...libraryLinks];
+
+  return (
+    <aside className={`hidden shrink-0 transition-[width] duration-300 ease-out md:flex md:flex-col ${collapsed ? "md:w-[60px]" : "md:w-[216px]"}`}>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#101012] p-2">
+        <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : "justify-between"}`}>
+          <Link href="/" aria-label="VixMusic home" title="VixMusic" className={`flex h-9 min-w-0 items-center gap-2 text-white ${collapsed ? "justify-center" : "px-1"}`}>
+            <Music2 size={19} strokeWidth={2} className="shrink-0 text-[var(--color-accent-soft)]" />
+            {!collapsed && <span className="truncate text-[15px] font-semibold tracking-tight">VixMusic</span>}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+            title={collapsed ? "Expand navigation" : "Collapse navigation"}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/45 transition-colors hover:bg-white/[0.06] hover:text-white/85"
+          >
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+        </div>
+
+        <div className="my-3 h-px shrink-0 bg-white/[0.07]" />
+
+        <nav aria-label="Main navigation" className="flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {links.map(({ href, label, icon: Icon }, index) => {
+            const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+            const showSection = index === mainLinks.length;
+            return (
+              <div key={href}>
+                {showSection && <div className="my-2 h-px bg-white/[0.07]" />}
+                <Link
+                  href={href}
+                  aria-label={label}
+                  title={collapsed ? label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[13px] font-medium transition-colors ${collapsed ? "justify-center px-0" : ""} ${active ? "bg-white/[0.09] text-white" : "text-white/48 hover:bg-white/[0.05] hover:text-white/80"}`}
+                >
+                  <Icon size={18} strokeWidth={active ? 2 : 1.7} className={`shrink-0 ${active ? "text-white" : "text-white/45"}`} />
+                  {!collapsed && <span className="truncate">{label}</span>}
+                </Link>
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="mt-auto border-t border-white/[0.07] pt-2">
+          {user ? (
+            <Link href="/settings" aria-label={user.name} title={collapsed ? user.name : undefined} className={`flex min-h-10 items-center gap-2.5 rounded-[10px] px-1.5 text-white/70 hover:bg-white/[0.05] ${collapsed ? "justify-center" : ""}`}>
+              {user.picture ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={user.picture} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+              ) : (
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-xs font-semibold text-white/85">{user.name[0]?.toUpperCase()}</span>
+              )}
+              {!collapsed && <span className="truncate text-xs">{user.name}</span>}
+            </Link>
+          ) : (
+            <Link href="/login" aria-label="Sign in" title={collapsed ? "Sign in" : undefined} className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[13px] text-white/50 hover:bg-white/[0.05] hover:text-white/85 ${collapsed ? "justify-center px-0" : ""}`}>
+              <LogIn size={18} className="shrink-0" />
+              {!collapsed && <span>Sign in</span>}
+            </Link>
+          )}
+        </div>
+      </div>
+    </aside>
   );
 }
 
@@ -202,6 +272,8 @@ function MobileSidebar() {
   useEffect(() => {
     close();
   }, [pathname, close]);
+
+  if (!isOpen) return null;
 
   return (
     <>

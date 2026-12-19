@@ -64,7 +64,7 @@ export default async function SearchPage({
 
       {!q && (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
-          <p className="text-sm font-medium text-white/70">Search YouTube Music</p>
+          <p className="text-sm font-medium text-white/70">Search music</p>
           <p className="text-sm text-white/40">
             Enter a song, album, artist, or playlist to get started.
           </p>

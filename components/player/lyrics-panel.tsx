@@ -116,20 +116,6 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll active line into view — centre it in the scroll container
-  useEffect(() => {
-    const container = scrollRef.current;
-    const el = activeRef.current;
-    if (!container || !el) return;
-    const containerMid = container.scrollTop + container.clientHeight / 2;
-    const elMid = el.offsetTop + el.offsetHeight / 2;
-    const delta = elMid - containerMid;
-    container.scrollBy({ top: delta, behavior: "smooth" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTime]);
-
-  if (!currentTrack) return null;
-
   const loading = lyricsData?.loading ?? false;
   const results = lyricsData?.results ?? [];
   const selectedIndex = lyricsData?.selectedIndex ?? 0;
@@ -142,6 +128,21 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
     if (line.time <= currentTime) return i;
     return acc;
   }, -1);
+
+  // Centre the newly active line once per lyric change to avoid repeated nudges.
+  useEffect(() => {
+    const container = scrollRef.current;
+    const el = activeRef.current;
+    if (!container || !el) return;
+    const containerRect = container.getBoundingClientRect();
+    const lineRect = el.getBoundingClientRect();
+    const containerMid = containerRect.top + containerRect.height / 2;
+    const elMid = lineRect.top + lineRect.height / 2;
+    const delta = elMid - containerMid;
+    container.scrollTo({ top: container.scrollTop + delta, behavior: "smooth" });
+  }, [activeIndex, selectedIndex]);
+
+  if (!currentTrack) return null;
 
   function handleRefresh() {
     if (!currentTrack) return;
@@ -171,8 +172,8 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
     }
 
     // Inactive lines fade AND blur progressively with distance — the signature look
-    const opacity = Math.max(0.28, 0.5 - dist * 0.05);
-    const blur = Math.min(2.4, 0.6 + dist * 0.35);
+    const opacity = Math.max(0.2, 0.58 - dist * 0.09);
+    const blur = Math.min(2.2, 0.45 + dist * 0.32);
 
     return {
       color: "#ffffff",
@@ -190,10 +191,7 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
         flexDirection: "column",
         height: "100%",
         minHeight: 0,
-        borderRadius: "1.25rem",
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.08)",
-        overflow: "hidden",
+        overflow: "visible",
       }}
     >
       {/* ── Header ── */}
@@ -202,9 +200,8 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "18px 24px 12px",
+          padding: "4px 4px 18px",
           flexShrink: 0,
-          borderBottom: "1px solid rgba(255,255,255,0.06)",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
@@ -221,30 +218,30 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
             Lyrics
           </span>
 
-          {results.length > 0 && (
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-              {results.map((r, i) => (
+          {results.length > 1 && (
+            <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
+              {results.map((_, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => selectResult(i)}
+                  aria-label={`Lyrics option ${i + 1}`}
+                  aria-pressed={i === selectedIndex}
                   style={{
-                    padding: "2px 10px",
+                    width: i === selectedIndex ? "18px" : "6px",
+                    height: "6px",
+                    padding: 0,
+                    border: 0,
                     borderRadius: "999px",
-                    fontSize: "11px",
-                    fontWeight: 500,
+                    background: i === selectedIndex ? "var(--color-accent)" : "rgba(255,255,255,.3)",
                     cursor: "pointer",
-                    border: "none",
-                    transition: "background 0.15s, color 0.15s",
-                    background: i === selectedIndex ? "var(--color-accent)" : "rgba(255,255,255,0.1)",
-                    color: i === selectedIndex ? "#fff" : "rgba(255,255,255,0.45)",
+                    transition: "width .3s ease, background .3s ease",
                   }}
-                >
-                  {r.provider}
-                </button>
+                />
               ))}
             </div>
           )}
+
         </div>
 
         {/* Refresh button */}
@@ -282,40 +279,17 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
         </button>
       </div>
 
-      {/* ── Scroll body with fade masks ── */}
+      {/* ── Scroll body with transparent edge fades ── */}
       <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
         <div
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: "72px",
-            background: "linear-gradient(to bottom, rgba(18,18,18,0.9) 0%, transparent 100%)",
-            pointerEvents: "none",
-            zIndex: 1,
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: "96px",
-            background: "linear-gradient(to top, rgba(18,18,18,0.95) 0%, transparent 100%)",
-            pointerEvents: "none",
-            zIndex: 1,
-          }}
-        />
-
-        <div
           ref={scrollRef}
+          className="lyrics-scroll"
           style={{
             height: "100%",
             overflowY: "auto",
-            padding: "40px 32px 120px",
+            padding: "48px clamp(8px, 3vw, 40px) 140px",
             scrollbarWidth: "none",
+            scrollBehavior: "smooth",
           }}
         >
           {loading && results.length === 0 && <SkeletonLines />}
@@ -355,16 +329,16 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
 
           {/* Synced lyrics — Apple Music karaoke style */}
           {lyricsText && isSynced && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "26px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "clamp(20px, 3vh, 30px)", maxWidth: "58rem", margin: "0 auto" }}>
               {lines.map((line, i) => (
                 <div
                   key={i}
                   ref={i === activeIndex ? activeRef : undefined}
                   onClick={seek ? () => seek(line.time) : undefined}
                   style={{
-                    fontSize: "1.9rem",
-                    lineHeight: 1.25,
-                    letterSpacing: "-0.01em",
+                    fontSize: "clamp(1.45rem, 2.4vw, 2.65rem)",
+                    lineHeight: 1.16,
+                    letterSpacing: "-0.035em",
                     textAlign: "left",
                     transformOrigin: "left center",
                     transition:
@@ -384,7 +358,7 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
             <div
               style={{
                 whiteSpace: "pre-wrap",
-                fontSize: "1.4rem",
+                fontSize: "clamp(1.15rem, 1.8vw, 1.6rem)",
                 fontWeight: 700,
                 lineHeight: 1.6,
                 letterSpacing: "-0.01em",
