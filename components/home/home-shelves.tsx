@@ -65,7 +65,7 @@ function SquareCard({ item, queue }: { item: HomeItem; queue: Song[] }) {
     href = playlistHref(item);
     image = item.thumbnailUrl;
     title = item.title;
-    subtitle = item.subtitle || "Playlist";
+    subtitle = (item as Playlist).subtitle || "Playlist";
   }
 
   const body = (
