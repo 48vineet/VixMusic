@@ -29,7 +29,7 @@ export default async function Home() {
   const greeting = getGreeting();
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex min-h-full flex-col md:-mt-[104px]">
       <HomeFeed sections={sections} featured={featured} greeting={greeting} />
       <SiteFooter />
     </div>

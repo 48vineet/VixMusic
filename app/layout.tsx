@@ -44,7 +44,7 @@ export default function RootLayout({
                     <Suspense fallback={null}>
                       <TopNav />
                     </Suspense>
-                    <main className="flex-1 px-4 py-6 pb-28 md:px-6 md:pb-28">{children}</main>
+                    <main className="flex-1 px-4 py-6 pb-28 md:px-6 md:pb-28 md:pt-[128px]">{children}</main>
                   </div>
                   <DesktopSidePane />
                 </div>

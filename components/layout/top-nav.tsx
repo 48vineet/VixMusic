@@ -17,7 +17,7 @@ export function TopNav() {
 
   return (
     <header
-      className={`${isHome ? "absolute inset-x-0 top-0 md:hidden" : "sticky top-0 md:h-24 md:px-6 md:py-0"} z-20 px-4 py-3`}
+      className={`${isHome ? "absolute inset-x-0 top-0" : "sticky top-0"} z-20 px-4 py-3 md:hidden`}
     >
       <div className={`pointer-events-none absolute inset-0 md:hidden ${isHome ? "bg-gradient-to-b from-black/45 to-transparent" : "bg-[var(--color-background)]/80 backdrop-blur-xl"}`} />
 
