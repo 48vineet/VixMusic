@@ -251,6 +251,14 @@ export interface BrowseResponse {
 
 export type SearchResponse = BrowseResponse;
 
+export interface PlaylistPanelVideoRenderer {
+  videoId?: string;
+  title?: InnertubeText;
+  longBylineText?: InnertubeText;
+  lengthText?: InnertubeText;
+  thumbnail?: { thumbnails?: InnertubeThumbnail[] };
+}
+
 export interface NextResponse {
   contents?: {
     singleColumnMusicWatchNextResultsRenderer?: {
@@ -258,69 +266,28 @@ export interface NextResponse {
         watchNextTabbedResultsRenderer?: {
           tabs?: Array<{
             tabRenderer?: {
-              content?: SectionListContents;
+              content?: {
+                musicQueueRenderer?: {
+                  content?: {
+                    playlistPanelRenderer?: {
+                      contents?: Array<{
+                        playlistPanelVideoRenderer?: PlaylistPanelVideoRenderer;
+                        playlistPanelVideoWrapperRenderer?: {
+                          primaryRenderer?: {
+                            playlistPanelVideoRenderer?: PlaylistPanelVideoRenderer;
+                          };
+                        };
+                      }>;
+                    };
+                  };
+                };
+              };
             };
           }>;
         };
       };
     };
   };
-}
-
-export interface PlayerResponse {
-  playabilityStatus?: {
-    status?: string; // "OK", "UNPLAYABLE", "LOGIN_REQUIRED", etc.
-    reason?: string;
-  };
-  videoDetails?: {
-    videoId?: string;
-    title?: string;
-    lengthSeconds?: string;
-    author?: string;
-    channelId?: string;
-    thumbnail?: {
-      thumbnails?: InnertubeThumbnail[];
-    };
-    isLive?: boolean;
-  };
-  streamingData?: {
-    adaptiveFormats?: Array<{
-      itag?: number;
-      mimeType?: string;
-      url?: string;
-      signatureCipher?: string;
-      bitrate?: number;
-      audioQuality?: string;
-      contentLength?: string;
-      audioSampleRate?: string;
-    }>;
-    formats?: Array<{
-      itag?: number;
-      mimeType?: string;
-      url?: string;
-      signatureCipher?: string;
-      bitrate?: number;
-    }>;
-    hlsManifestUrl?: string;
-    expiresInSeconds?: string;
-  };
-}
-
-export interface PlayerStream {
-  url: string;
-  mimeType?: string;
-  bitrate?: number;
-  audioQuality?: string;
-  clientName?: string;
-}
-
-export interface ParsedPlayerResponse {
-  song: Song;
-  stream: PlayerStream | null;
-  error?: string;
-  expiresInSeconds?: string | number;
-  playabilityStatus?: string;
-  playabilityReason?: string;
 }
 
 export interface PageMetadata {

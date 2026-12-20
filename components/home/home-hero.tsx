@@ -3,13 +3,11 @@
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePlayerStore } from "@/lib/player/store";
+import { playWithRadio } from "@/lib/player/up-next";
+import { songArtwork, songArtworkFallback } from "@/lib/thumbnail";
 import { useLoginModal } from "@/components/auth/login-modal-context";
 import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Song } from "@/lib/models/types";
-
-function songImage(song: Song) {
-  return song.thumbnailUrl || `https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg`;
-}
 
 function artistLine(song: Song) {
   return song.artists
@@ -81,6 +79,7 @@ function HeroArtwork({
         <Thumbnail
           key={layer.id}
           src={layer.src}
+          fallbackSrc={songArtworkFallback(layer.id)}
           alt={alt}
           aria-hidden="true"
           onLoad={() => activate(layer.id)}
@@ -91,17 +90,15 @@ function HeroArtwork({
   );
 }
 
-export function HomeHero({ song, queue, greeting }: { song: Song; queue: Song[]; greeting: string }) {
+export function HomeHero({ song, greeting }: { song: Song; greeting: string }) {
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const play = usePlayerStore((state) => state.play);
   const pause = usePlayerStore((state) => state.pause);
-  const playTrack = usePlayerStore((state) => state.playTrack);
   const { requireAuth } = useLoginModal();
 
   const selected = currentTrack ?? song;
   const selectedIsPlaying = isPlaying && currentTrack?.videoId === selected.videoId;
-  const image = songImage(selected);
   const artist = artistLine(selected);
 
   function handlePlay() {
@@ -110,19 +107,19 @@ export function HomeHero({ song, queue, greeting }: { song: Song; queue: Song[];
       else play();
       return;
     }
-    requireAuth(() => playTrack(selected, queue));
+    requireAuth(() => void playWithRadio(selected));
   }
 
   return (
     <section className="relative -mx-4 -mt-6 h-[clamp(430px,60svh,600px)] overflow-visible bg-[#101012] md:-mx-6 md:-mt-6 md:h-[clamp(430px,68vh,640px)]">
       <div className="absolute inset-x-0 top-0 -bottom-[84px] overflow-hidden">
-        <HeroArtwork songId={selected.videoId} src={image} alt="" className="absolute -inset-[12%] h-[124%] w-[124%] scale-110 object-cover blur-[32px]" activeOpacity="opacity-55" />
+        <HeroArtwork songId={selected.videoId} src={songArtwork(selected)} alt="" className="absolute -inset-[12%] h-[124%] w-[124%] scale-110 object-cover blur-[32px]" activeOpacity="opacity-55" />
         <div className="absolute inset-0 bg-[#101012]/55" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_76%_45%,rgba(124,58,237,.18),transparent_54%)]" />
         <div className="absolute inset-0 bg-gradient-to-r from-[#101012]/90 via-[#101012]/45 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-b from-[#101012]/20 via-transparent to-[#101012]" />
         <div className="absolute right-0 top-0 h-[calc(100%+44px)] w-[48%] md:w-[clamp(260px,42%,600px)]">
-          <HeroArtwork songId={selected.videoId} src={image} alt="" className="absolute inset-0 h-full w-full object-cover [mask-image:linear-gradient(90deg,transparent_0%,#000_25%,#000_76%,transparent_100%)]" activeOpacity="opacity-100" />
+          <HeroArtwork songId={selected.videoId} src={songArtwork(selected, 1200)} alt="" className="absolute inset-0 h-full w-full object-cover [mask-image:linear-gradient(90deg,transparent_0%,#000_25%,#000_76%,transparent_100%)]" activeOpacity="opacity-100" />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#101012]" />
         </div>
       </div>

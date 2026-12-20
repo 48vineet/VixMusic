@@ -6,9 +6,10 @@ import {
   YTPlayerState,
   type YTPlayerInstance,
 } from "@/components/player/youtube-iframe-player";
-import type { ParsedPlayerResponse } from "@/lib/innertube/types";
+import { parseDuration } from "@/lib/player/duration";
 import { updateMediaSession } from "@/lib/player/media-session";
 import { usePlayerStore } from "@/lib/player/store";
+import { getUpNext } from "@/lib/player/up-next";
 import { addToHistory } from "@/lib/storage";
 
 // ── Lyrics fetch (module-level, survives component remounts) ─────────────────
@@ -294,67 +295,31 @@ export function useAudioPlayer() {
     };
   }, []);
 
-  // Fetch track metadata (scrubbed via /api/stream?mode=json) & lyrics
+  // Fill in metadata missing from the card that was clicked, then fetch lyrics
   const loadTrackMetadata = useCallback(async (videoId: string) => {
     broadcastError(null);
     broadcastTime(0);
     broadcastDuration(0);
 
-    try {
-      let response = await fetch(
-        `/api/stream?videoId=${encodeURIComponent(videoId)}&mode=json`,
-      );
-      if (!response.ok) {
-        response = await fetch(
-          `/api/innertube/player?videoId=${encodeURIComponent(videoId)}`,
-        );
-      }
-      if (!response.ok) return;
+    const details = (await getUpNext(videoId)).find((song) => song.videoId === videoId);
+    const store = usePlayerStore.getState();
+    if (store.currentTrack?.videoId !== videoId) return;
+    if (details) store.enrichCurrentTrack(details);
 
-      const payload = (await response.json()) as ParsedPlayerResponse;
+    const track = usePlayerStore.getState().currentTrack;
+    if (!track?.title) return;
+    addToHistory(track);
 
-      if (
-        payload.song &&
-        payload.playabilityStatus !== "ERROR" &&
-        payload.song.title !== "Unavailable" &&
-        payload.song.title !== "Error"
-      ) {
-        const store = usePlayerStore.getState();
-        if (store.currentTrack?.videoId === payload.song.videoId) {
-          store.enrichCurrentTrack(payload.song);
-
-          const song = payload.song;
-          const artistName = (song.artists ?? [])
-            .map((a) =>
-              a.name
-                .replace(/\s*-\s*Topic$/i, "")
-                .replace(/\s*-?\s*Vevo$/i, "")
-                .trim(),
-            )
-            .filter(Boolean)
-            .join(", ");
-          const durationSec = song.duration ? parseInt(song.duration, 10) : 0;
-          if (durationSec > 0) {
-            broadcastDuration(durationSec);
-          }
-          if (song.title) {
-            fetchLyricsForTrack(videoId, song.title, artistName, durationSec);
-          }
-        }
-      } else {
-        const track = usePlayerStore.getState().currentTrack;
-        if (track?.videoId === videoId && track.title) {
-          const artistName = (track.artists ?? [])
-            .map((a) => a.name.trim())
-            .filter(Boolean)
-            .join(", ");
-          const durationSec = track.duration ? parseInt(track.duration, 10) : 0;
-          fetchLyricsForTrack(videoId, track.title, artistName, durationSec);
-        }
-      }
-    } catch (fetchError) {
-      console.warn("[VixMusic] Metadata fetch warning:", fetchError);
-    }
+    const artistName = track.artists
+      .map((artist) =>
+        artist.name
+          .replace(/\s*-\s*Topic$/i, "")
+          .replace(/\s*-?\s*Vevo$/i, "")
+          .trim(),
+      )
+      .filter(Boolean)
+      .join(", ");
+    fetchLyricsForTrack(videoId, track.title, artistName, parseDuration(track.duration));
   }, []);
 
   // When currentTrack changes, reset state, fetch metadata/lyrics, and wire MediaSession
@@ -363,10 +328,8 @@ export function useAudioPlayer() {
     if (currentTrackRef.current === currentTrack.videoId) return;
     currentTrackRef.current = currentTrack.videoId;
 
-    const initialDuration = currentTrack.duration
-      ? parseInt(currentTrack.duration, 10)
-      : 0;
-    if (initialDuration > 0 && isFinite(initialDuration)) {
+    const initialDuration = parseDuration(currentTrack.duration);
+    if (initialDuration > 0) {
       setDuration(initialDuration);
     }
 

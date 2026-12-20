@@ -10,16 +10,13 @@ import type {
   BrowseResponse,
   InnertubeRun,
   InnertubeText,
-  MusicCardShelfRenderer,
-  MusicResponsiveHeaderRenderer,
   MusicResponsiveListItemRenderer,
   MusicTwoRowItemRenderer,
   NextResponse,
   PageMetadata,
   ParsedBrowseResponse,
-  ParsedPlayerResponse,
   ParsedSearchResponse,
-  PlayerResponse,
+  PlaylistPanelVideoRenderer,
   SearchResponse,
 } from "@/lib/innertube/types";
 
@@ -46,8 +43,19 @@ function artistFromRun(run?: InnertubeRun): Artist | undefined {
   };
 }
 
-function splitRuns(runs: InnertubeRun[] = []) {
-  return runs.filter((run) => run.text && run.text !== " • ");
+const DURATION_RE = /^\d+(?::\d{2})+$/;
+const SEPARATOR_RE = /^[\s,&•·|]*$/;
+const TYPE_LABEL_RE = /^(?:Song|Video|Single|EP|Album|Artist|Playlist|Episode)$/;
+const STAT_RE = /^[\d.,]+\s*[KMB]?\s+(?:plays|views|likes)$/i;
+const YEAR_RE = /^\d{4}$/;
+
+/** Subtitles mix artists with separators, albums, play counts and durations. */
+function isArtistRun(run: InnertubeRun) {
+  const text = run.text?.trim() ?? "";
+  if (SEPARATOR_RE.test(text)) return false;
+  const browseId = run.navigationEndpoint?.browseEndpoint?.browseId;
+  if (browseId) return !browseId.startsWith("MPRE");
+  return ![DURATION_RE, TYPE_LABEL_RE, STAT_RE, YEAR_RE].some((pattern) => pattern.test(text));
 }
 
 function parseArtistsFromText(text?: InnertubeText): Artist[] {
@@ -56,7 +64,8 @@ function parseArtistsFromText(text?: InnertubeText): Artist[] {
     return label ? [{ name: label }] : [];
   }
 
-  return splitRuns(text.runs)
+  return text.runs
+    .filter(isArtistRun)
     .map(artistFromRun)
     .filter((artist): artist is Artist => Boolean(artist));
 }
@@ -77,7 +86,9 @@ export function parseSongFromListItemRenderer(renderer: MusicResponsiveListItemR
   const columns = renderer.flexColumns ?? [];
   const title = getText(columns[0]?.musicResponsiveListItemFlexColumnRenderer?.text);
   const metadataText = columns[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const duration = getText(renderer.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text);
+  const duration =
+    getText(renderer.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text) ||
+    metadataText?.runs?.find((run) => DURATION_RE.test(run.text?.trim() ?? ""))?.text;
   const videoId =
     renderer.playlistItemData?.videoId ??
     renderer.navigationEndpoint?.watchEndpoint?.videoId;
@@ -467,144 +478,36 @@ export function parseSearchResponse(response: SearchResponse): ParsedSearchRespo
   };
 }
 
-export function parseNextResponse(response: NextResponse) {
+function parseQueueSong(renderer?: PlaylistPanelVideoRenderer): Song | null {
+  const title = getText(renderer?.title);
+  const videoId = renderer?.videoId;
+  if (!renderer || !title || !videoId) return null;
+
+  return {
+    id: videoId,
+    videoId,
+    title,
+    artists: parseArtistsFromText(renderer.longBylineText),
+    duration: getText(renderer.lengthText) || undefined,
+    thumbnailUrl: getThumbnailUrl(renderer.thumbnail?.thumbnails),
+    album: parseAlbumFromRuns(renderer.longBylineText?.runs),
+    explicit: false,
+    isMusicVideo: false,
+  };
+}
+
+export function parseNextResponse(response: NextResponse): Song[] {
   const tabs =
     response.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs ??
     [];
 
-  const songs = tabs
-    .map((tab) => tab.tabRenderer?.content?.sectionListRenderer?.contents ?? [])
-    .flat()
-    .flatMap((content) => content.musicShelfRenderer?.contents ?? [])
-    .map((item) => item.musicResponsiveListItemRenderer)
-    .filter((item): item is MusicResponsiveListItemRenderer => Boolean(item))
-    .map(parseSongFromListItemRenderer)
-    .filter((item): item is Song => Boolean(item));
-
-  return songs;
-}
-
-/**
- * Extract a clean song title and artist list from a raw YouTube upload title.
- *
- * YouTube music uploads often use formats like:
- *   "Song Name | Movie | Actor1, Actor2 | Composer | Singer"  (Bollywood)
- *   "Song Name (feat. X) - Artist"
- *   "Artist - Song Name (Official Video)"
- *   "Song Name  [Official Audio]"
- *
- * Strategy (mirrors what ArchiveTune Android does via the Next page metadata):
- *  1. Split on " | " — the first segment is usually the song title.
- *  2. Look for a known-artist segment in the remaining pipe segments
- *     (the last segment of a Bollywood title is typically the singer).
- *  3. Strip common suffixes like "(Official Video)", "[Lyric Video]", etc.
- *  4. If the title contains " - ", split it: "Artist - Title" or "Title - Artist".
- */
-function extractSongMeta(
-  rawTitle: string,
-  channelAuthor: string,
-): { title: string; artists: string[] } {
-  // Strip common video-type suffixes and trailing standalone "Song" word
-  // e.g. "Dhun Song | …" → "Dhun", "Kesariya (Official Video)" → "Kesariya"
-  const SUFFIX_RE = /[\s\-–|]*(?:\(?\[?(?:Official\s+(?:Music\s+)?(?:Video|Audio|Lyric(?:s|al)?|HD)|Lyric(?:s|al)?(?:\s+Video)?|Audio|HD|Full\s+Video|Video\s+Song)\]?\)?)/gi;
-  // Separate pass: strip trailing word "Song" (only when it appears at the end as a standalone word)
-  const SONG_WORD_RE = /\s+Song\s*$/i;
-
-  const pipeParts = rawTitle.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
-
-  if (pipeParts.length >= 2) {
-    // First pipe segment = song title (strip suffixes + trailing "Song" word)
-    const songTitle = pipeParts[0].replace(SUFFIX_RE, "").replace(SONG_WORD_RE, "").trim();
-
-    // Last pipe segment = singer in Bollywood format; skip if it looks like a movie title or actor list
-    // Heuristic: singer segment has ≤ 3 comma-separated names and contains no numbers
-    const lastSeg = pipeParts[pipeParts.length - 1];
-    const candidateArtists = lastSeg.split(/\s*,\s*/).map((s) => s.trim()).filter(Boolean);
-    const looksLikeSinger =
-      candidateArtists.length <= 3 &&
-      !/\d/.test(lastSeg) &&
-      lastSeg !== channelAuthor;
-
-    const artists = looksLikeSinger ? candidateArtists : [channelAuthor];
-    return { title: songTitle || rawTitle, artists };
-  }
-
-  // "Artist - Title" or "Title - Artist" split
-  const dashMatch = rawTitle.match(/^(.+?)\s+[-–]\s+(.+)$/);
-  if (dashMatch) {
-    const a = dashMatch[1].replace(SUFFIX_RE, "").trim();
-    const b = dashMatch[2].replace(SUFFIX_RE, "").trim();
-    // Whichever part matches the channel author is more likely the artist
-    if (channelAuthor && a.toLowerCase().includes(channelAuthor.toLowerCase())) {
-      return { title: b, artists: [a] };
-    }
-    // Otherwise treat first part as artist, second as title (common on YouTube Music)
-    return { title: b, artists: [a] };
-  }
-
-  // No structure found — use raw title, fall back to channel author for artist
-  const cleanTitle = rawTitle.replace(SUFFIX_RE, "").replace(SONG_WORD_RE, "").trim();
-  return { title: cleanTitle || rawTitle, artists: [channelAuthor] };
-}
-
-export function parsePlayerResponse(response: PlayerResponse): ParsedPlayerResponse {
-  const videoDetails = response.videoDetails;
-  const videoId = videoDetails?.videoId ?? "";
-
-  // Try to get audio formats from adaptive formats first
-  const allFormats = [
-    ...(response.streamingData?.adaptiveFormats ?? []),
-    ...(response.streamingData?.formats ?? []),
-  ];
-
-  // Filter for audio-only formats (they have mimeType starting with "audio/")
-  const audioFormats = allFormats.filter(
-    (format) => format.url && (format.mimeType?.startsWith("audio/") || format.mimeType?.includes("audio")),
-  );
-
-  // Sort by bitrate descending to get the best quality
-  const bestFormat = audioFormats.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0] ?? null;
-
-  // Fallback: if no audio-only format, try any format with a URL
-  const fallbackFormat = !bestFormat
-    ? allFormats.find((f) => f.url)
-    : null;
-
-  // Last resort: HLS manifest (returned by iOS client)
-  const hlsUrl = response.streamingData?.hlsManifestUrl;
-
-  const streamUrl = bestFormat?.url ?? fallbackFormat?.url ?? hlsUrl ?? null;
-
-  const rawTitle = videoDetails?.title ?? "";
-  const channelAuthor = videoDetails?.author ?? "";
-  const { title: cleanTitle, artists: cleanArtists } = rawTitle
-    ? extractSongMeta(rawTitle, channelAuthor)
-    : { title: "Unknown track", artists: channelAuthor ? [channelAuthor] : [] };
-
-  return {
-    song: {
-      id: videoId,
-      videoId,
-      title: cleanTitle,
-      artists: cleanArtists.map((name, i) => ({
-        // Only the first artist gets channelId (it may be the channel); others are extracted from title
-        id: i === 0 && cleanArtists[0] === channelAuthor ? videoDetails?.channelId : undefined,
-        name,
-      })),
-      duration: videoDetails?.lengthSeconds,
-      thumbnailUrl: getThumbnailUrl(videoDetails?.thumbnail?.thumbnails),
-      explicit: false,
-      isMusicVideo: false,
-    },
-    stream: streamUrl
-      ? {
-          url: streamUrl,
-          mimeType: bestFormat?.mimeType ?? fallbackFormat?.mimeType ?? (hlsUrl ? "application/x-mpegURL" : undefined),
-          bitrate: bestFormat?.bitrate ?? fallbackFormat?.bitrate,
-          audioQuality: (bestFormat as { audioQuality?: string } | null)?.audioQuality,
-        }
-      : null,
-    expiresInSeconds: response.streamingData?.expiresInSeconds,
-    playabilityStatus: response.playabilityStatus?.status,
-  };
+  return tabs
+    .flatMap((tab) => tab.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents ?? [])
+    .map((item) =>
+      parseQueueSong(
+        item.playlistPanelVideoRenderer ??
+          item.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer,
+      ),
+    )
+    .filter((song): song is Song => Boolean(song));
 }

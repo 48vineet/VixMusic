@@ -68,6 +68,8 @@ interface PlayerState {
   toggleQueue: () => void;
   toggleExpanded: () => void;
   addToQueue: (track: Song) => void;
+  /** Append similar songs, if the queue is still the one `seed` started. */
+  appendRadio: (seed: Song, songs: Song[]) => void;
   /** Liked video IDs in this session (mirrors localStorage at_liked) */
   likedIds: Set<string>;
   toggleLike: (song: Song) => void;
@@ -184,6 +186,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   toggleQueue: () => set((state) => ({ queueOpen: !state.queueOpen })),
   toggleExpanded: () => set((state) => ({ expanded: !state.expanded })),
   addToQueue: (track) => set((state) => ({ queue: [...state.queue, track] })),
+  appendRadio: (seed, songs) =>
+    set((state) => {
+      if (state.queue[0] !== seed) return {};
+      const queued = new Set(state.queue.map((song) => song.videoId));
+      return { queue: [...state.queue, ...songs.filter((song) => !queued.has(song.videoId))] };
+    }),
   toggleLike: (song) =>
     set((state) => {
       const isLiked = state.likedIds.has(song.videoId);

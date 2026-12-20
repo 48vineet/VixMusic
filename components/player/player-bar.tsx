@@ -12,9 +12,9 @@ import { Expand, ListMusic, Music2, Repeat, Repeat1, Shuffle } from "lucide-reac
 import { usePlayerStore } from "@/lib/player/store";
 import { LyricsPanel } from "@/components/player/lyrics-panel";
 import { YouTubeIframePlayer } from "@/components/player/youtube-iframe-player";
+import { songArtwork, songArtworkFallback } from "@/lib/thumbnail";
 import { Thumbnail } from "@/components/ui/thumbnail";
 import { useDesktopPane } from "@/components/layout/desktop-pane-context";
-import { PlayerSearchField, PlayerSearchMobile, PlayerSearchProvider } from "@/components/player/player-search";
 
 // ── Icons ────────────────────────────────────────────────────────────────────
 
@@ -107,10 +107,6 @@ function formatTime(s: number): string {
   const m = Math.floor(s / 60);
   const sec = Math.floor(s % 60);
   return `${m}:${sec.toString().padStart(2, "0")}`;
-}
-
-function getHighResThumbnail(track: { videoId: string; thumbnailUrl?: string }): string {
-  return `https://i.ytimg.com/vi/${track.videoId}/maxresdefault.jpg`;
 }
 
 function getPlayerBarThumbnail(track: { videoId: string; thumbnailUrl?: string }): string {
@@ -282,7 +278,8 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
         >
           <div className={`music-record aspect-square overflow-hidden rounded-full bg-[#090909] p-[3.5%] shadow-2xl shadow-black/60 ring-1 ring-white/15 ${isPlaying ? "music-record-playing" : ""}`}>
             <Thumbnail
-              src={getHighResThumbnail(currentTrack)}
+              src={songArtwork(currentTrack, 1200)}
+              fallbackSrc={songArtworkFallback(currentTrack.videoId)}
               alt={currentTrack.title}
               className="music-record-label h-full w-full rounded-full object-cover"
             />
@@ -411,12 +408,10 @@ export function PlayerBar() {
       <FullPlayer currentTime={currentTime} duration={duration} seek={seek} />
       <QueueSheet />
 
-      <div className="pointer-events-none fixed inset-x-3 bottom-4 z-20 md:inset-x-0 md:top-4 md:bottom-auto md:px-4">
-        <div className="pointer-events-auto relative mx-auto grid w-[min(100%,560px)] grid-cols-[minmax(0,1fr)_auto] grid-rows-1 items-center gap-x-2 rounded-[18px] bg-[#101012] px-3 py-[9px] shadow-[0_18px_70px_rgba(0,0,0,0.45)] md:flex md:h-[72px] md:w-[min(92vw,1040px)] md:rounded-[22px] md:bg-[#101012] md:px-5 md:py-1">
-          <PlayerSearchProvider>
-
+      <div className="fixed inset-x-3 bottom-4 z-20 md:static md:min-w-0 md:flex-1">
+        <div className="@container relative mx-auto grid w-[min(100%,560px)] grid-cols-[minmax(0,1fr)_auto] grid-rows-1 items-center gap-x-2 rounded-[18px] bg-[#101012] px-3 py-[9px] shadow-[0_18px_70px_rgba(0,0,0,0.45)] md:flex md:h-[72px] md:w-full md:rounded-[22px] md:px-5 md:py-1">
           {/* Left — track info + like (1/3) */}
-          <div className="flex w-full min-w-0 items-center gap-2 md:w-[30%] md:gap-3 xl:w-[26%]">
+          <div className="flex w-full min-w-0 items-center gap-2 md:flex-1 md:basis-0 md:gap-3">
             <button
               type="button"
               onClick={toggleExpanded}
@@ -451,7 +446,7 @@ export function PlayerBar() {
                 type="button"
                 onClick={() => toggleLike(currentTrack)}
                 aria-label="Like"
-                className={`hidden shrink-0 p-1.5 transition-colors md:inline-flex md:p-2 ${likedIds.has(currentTrack.videoId) ? "text-red-400" : "text-white/25 hover:text-white/70"
+                className={`hidden shrink-0 p-2 transition-colors @2xl:inline-flex ${likedIds.has(currentTrack.videoId) ? "text-red-400" : "text-white/25 hover:text-white/70"
                   }`}
               >
                 <IconHeart filled={likedIds.has(currentTrack.videoId)} size={20} />
@@ -461,10 +456,9 @@ export function PlayerBar() {
 
 
           {/* Center — transport + seek (1/3, always centered) */}
-          <div className="contents md:flex md:w-[30%] md:flex-col md:items-center md:gap-1 xl:w-[26%]">
-            <div className="player-bar-controls flex items-center justify-end gap-0.5 md:justify-center md:gap-1 xl:gap-3">
-              <PlayerSearchMobile />
-              <GhostButton onClick={toggleShuffle} label={shuffle ? "Turn shuffle off" : "Turn shuffle on"} className={`player-bar-icon hidden h-10 w-10 lg:flex ${shuffle ? "text-white" : ""}`}>
+          <div className="contents md:flex md:w-[36%] md:flex-col md:items-center md:gap-1">
+            <div className="player-bar-controls flex items-center justify-end gap-0.5 md:justify-center md:gap-1">
+              <GhostButton onClick={toggleShuffle} label={shuffle ? "Turn shuffle off" : "Turn shuffle on"} className={`player-bar-icon hidden h-10 w-10 @2xl:flex ${shuffle ? "text-white" : ""}`}>
                 <Shuffle size={17} />
               </GhostButton>
               <GhostButton onClick={previous} label="Previous" className="hidden player-transport-compact md:flex">
@@ -482,7 +476,7 @@ export function PlayerBar() {
               <GhostButton onClick={next} label="Next" className="player-transport-compact">
                 <IconNext size={24} />
               </GhostButton>
-              <GhostButton onClick={toggleRepeat} label={`Repeat ${repeatMode}`} className={`player-bar-icon hidden h-10 w-10 lg:flex ${repeatMode !== "off" ? "text-white" : ""}`}>
+              <GhostButton onClick={toggleRepeat} label={`Repeat ${repeatMode}`} className={`player-bar-icon hidden h-10 w-10 @2xl:flex ${repeatMode !== "off" ? "text-white" : ""}`}>
                 {repeatMode === "one" ? <Repeat1 size={17} /> : <Repeat size={17} />}
               </GhostButton>
             </div>
@@ -503,16 +497,15 @@ export function PlayerBar() {
           </div>
 
           {/* Right — lyrics, queue and volume (1/3) */}
-          <div className="hidden min-w-0 items-center justify-end gap-2 md:flex md:w-[40%] xl:w-[48%]">
-            <PlayerSearchField />
-            <div className="hidden shrink-0 items-center gap-1 xl:flex">
+          <div className="hidden shrink-0 items-center justify-end @2xl:flex-1 @2xl:basis-0 md:flex">
+            <div className="flex shrink-0 items-center gap-1">
               <GhostButton onClick={() => openPane("lyrics")} label="Lyrics" className={`player-bar-icon h-10 w-10 ${pane === "lyrics" ? "text-white" : ""}`}>
                 <Music2 size={20} />
               </GhostButton>
               <GhostButton onClick={() => openPane("queue")} label="Queue" className={`player-bar-icon h-10 w-10 ${pane === "queue" ? "text-white" : ""}`}>
                 <ListMusic size={22} />
               </GhostButton>
-              <div className="hidden items-center gap-1.5 lg:flex">
+              <div className="hidden items-center gap-1.5 @3xl:flex">
                 <span className="text-white/30">
                   <IconVolume size={18} />
                 </span>
@@ -526,14 +519,12 @@ export function PlayerBar() {
                   className="player-range h-1 w-12 cursor-pointer accent-white"
                 />
               </div>
-              <GhostButton onClick={toggleExpanded} label="Expand player" className="player-bar-icon h-10 w-10">
+              <GhostButton onClick={toggleExpanded} label="Expand player" className="player-bar-icon hidden h-10 w-10 @2xl:flex">
                 <Expand size={18} />
               </GhostButton>
             </div>
           </div>
 
-
-          </PlayerSearchProvider>
         </div>
       </div>
     </>

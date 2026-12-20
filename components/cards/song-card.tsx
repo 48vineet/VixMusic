@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import type { Album, Artist, Playlist, Song } from "@/lib/models/types";
 import { usePlayerStore } from "@/lib/player/store";
+import { playWithRadio } from "@/lib/player/up-next";
 import { useLoginModal } from "@/components/auth/login-modal-context";
 import { Thumbnail } from "@/components/ui/thumbnail";
 
@@ -32,6 +33,7 @@ function Artwork({ src, alt, tileColor }: { src?: string; alt: string; tileColor
   );
 }
 
+/** Plays through `queue` when given one, otherwise starts a radio of similar songs. */
 export function SongCard({ song, queue }: { song: Song; queue?: Song[] }) {
   const playTrack = usePlayerStore((state) => state.playTrack);
   const { requireAuth } = useLoginModal();
@@ -39,7 +41,7 @@ export function SongCard({ song, queue }: { song: Song; queue?: Song[] }) {
   return (
     <button
       type="button"
-      onClick={() => requireAuth(() => playTrack(song, queue))}
+      onClick={() => requireAuth(() => (queue ? playTrack(song, queue) : void playWithRadio(song)))}
       className="group flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-xl p-2 text-left transition-colors duration-150 hover:bg-white/[0.04]"
     >
       <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/[0.03]">

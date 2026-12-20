@@ -19,7 +19,7 @@ export function DesktopSidePane() {
   if (!pane) return null;
 
   return (
-    <aside className="relative hidden h-[calc(100%-76px)] w-[328px] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-white/[0.07] bg-[#101012] xl:flex">
+    <aside className="relative hidden h-full w-[328px] shrink-0 flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#101012] xl:flex">
       {currentTrack && <ArtworkAmbience videoId={currentTrack.videoId} />}
       <div className="relative z-10 flex h-14 shrink-0 items-center gap-1 border-b border-white/[0.07] bg-[#101012]/30 px-3 backdrop-blur-xl">
         <button

@@ -23,7 +23,7 @@ VixMusic is a modern, responsive music streaming web app built with Next.js. It 
 - [TypeScript](https://www.typescriptlang.org/)
 - [Tailwind CSS 4](https://tailwindcss.com/)
 - [Zustand](https://zustand.docs.pmnd.rs/) for player state
-- [youtubei.js](https://github.com/LuanRT/YouTube.js) and the YouTube Music InnerTube APIs
+- YouTube Music InnerTube APIs and the YouTube IFrame Player
 - [Lucide React](https://lucide.dev/) icons
 - AES-GCM encrypted, HTTP-only session cookies
 
@@ -87,11 +87,8 @@ VixMusic is a modern, responsive music streaming web app built with Next.js. It 
 | `AUTH_SECRET` | Recommended in all environments | Encrypts session cookies containing YouTube OAuth tokens. |
 | `YOUTUBE_CLIENT_ID` | For your own OAuth app | Google OAuth device-flow client ID. |
 | `YOUTUBE_CLIENT_SECRET` | For your own OAuth app | Google OAuth device-flow client secret. |
-| `YOUTUBE_SERVER_TOKEN` | Optional | Server-side refresh token used by specific player flows. |
 | `YOUTUBEI_API_KEY` | Optional | Overrides the built-in YouTube InnerTube API key. |
 | `YOUTUBEI_VISITOR_DATA` | Optional | Overrides visitor data used for InnerTube requests. |
-| `YOUTUBEI_PO_TOKEN` | Optional | Proof-of-origin token used for playback. |
-| `YOUTUBEI_SIGNATURE_TIMESTAMP` | Optional | Override for the YouTube signature timestamp. |
 | `BETTERLYRICS_API_KEY` | Optional | API key for the BetterLyrics provider. |
 
 The app includes fallback values for several YouTube configuration fields, but setting `AUTH_SECRET` and your own OAuth credentials is strongly recommended for production deployments.
@@ -131,7 +128,7 @@ Last.fm credentials are stored locally in the browser and are used only for Last
 | `npm run start` | Start the production server. |
 | `npm run lint` | Run ESLint. |
 
-Other repository scripts under `scripts/` are diagnostic and integration helpers for InnerTube, PO tokens, stream behavior, and YouTube metadata.
+`scripts/` contains a standalone Python helper for looking up YouTube video metadata.
 
 ## Main Routes
 
@@ -151,14 +148,13 @@ Other repository scripts under `scripts/` are diagnostic and integration helpers
 
 ## API Routes
 
-The server-side API routes in `app/api/` handle authentication, YouTube Music requests, stream resolution, lyrics lookup, library access, Spotify import, and playback metadata.
+The server-side API routes in `app/api/` handle authentication, YouTube Music requests, lyrics lookup, library access, and Spotify import.
 
 Notable groups include:
 
 - `/api/auth/*` - device login, session, and logout
-- `/api/innertube/*` - browse, search, next, and player requests
+- `/api/innertube/*` - browse, search, and up-next requests
 - `/api/library/yt` - YouTube Music liked tracks and history
-- `/api/stream` - audio stream resolution and Range proxying
 - `/api/lyrics` - combined BetterLyrics, LRCLIB, and KuGou lookup
 - `/api/spotify/import` - server-assisted Spotify embed parsing
 
@@ -178,7 +174,7 @@ The included Vercel configuration enables Next.js framework detection, sets rout
 
 ## Production Notes
 
-- Stream and InnerTube endpoints should be monitored because upstream YouTube behavior can change.
+- InnerTube endpoints should be monitored because upstream YouTube behavior can change.
 - Set a stable, private `AUTH_SECRET`; changing it invalidates encrypted sessions.
 - Browser storage is device-local and is not a cloud backup.
 - Use region-appropriate OAuth and YouTube API credentials.

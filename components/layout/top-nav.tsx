@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import Link from "next/link";
+import { NavSearchMobile, NavSearchProvider } from "@/components/layout/nav-search";
 import { Compass, Home as HomeIcon, Library, Music2, Settings2 } from "lucide-react";
 
 const mobileLinks = [
@@ -43,6 +44,9 @@ export function TopNav() {
               </Link>
             );
           })}
+          <NavSearchProvider>
+            <NavSearchMobile />
+          </NavSearchProvider>
         </nav>
       </div>
     </header>

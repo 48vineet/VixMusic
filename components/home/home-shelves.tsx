@@ -4,14 +4,11 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { useLoginModal } from "@/components/auth/login-modal-context";
 import { Thumbnail } from "@/components/ui/thumbnail";
-import { usePlayerStore } from "@/lib/player/store";
+import { playWithRadio } from "@/lib/player/up-next";
+import { songArtwork } from "@/lib/thumbnail";
 import type { Album, Artist, HomeSection, Playlist, Song } from "@/lib/models/types";
 
 type HomeItem = Song | Album | Artist | Playlist;
-
-function songImage(song: Song) {
-  return song.thumbnailUrl || `https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg`;
-}
 
 function artistLine(song: Song) {
   return song.artists
@@ -37,8 +34,7 @@ function itemKey(item: HomeItem) {
   return item.id;
 }
 
-function SquareCard({ item, queue }: { item: HomeItem; queue: Song[] }) {
-  const playTrack = usePlayerStore((state) => state.playTrack);
+function SquareCard({ item }: { item: HomeItem }) {
   const { requireAuth } = useLoginModal();
   let href: string | undefined;
   let image: string | undefined;
@@ -47,7 +43,7 @@ function SquareCard({ item, queue }: { item: HomeItem; queue: Song[] }) {
   let round = false;
 
   if ("videoId" in item) {
-    image = songImage(item);
+    image = songArtwork(item);
     title = item.title;
     subtitle = artistLine(item);
   } else if ("name" in item) {
@@ -80,7 +76,7 @@ function SquareCard({ item, queue }: { item: HomeItem; queue: Song[] }) {
 
   if ("videoId" in item) {
     return (
-      <button type="button" onClick={() => requireAuth(() => playTrack(item, queue))} className="w-[min(54vw,236px)] shrink-0 text-left md:w-[min(15vw,210px)]">
+      <button type="button" onClick={() => requireAuth(() => void playWithRadio(item))} className="w-[min(54vw,236px)] shrink-0 text-left md:w-[min(15vw,210px)]">
         {body}
       </button>
     );
@@ -88,12 +84,11 @@ function SquareCard({ item, queue }: { item: HomeItem; queue: Song[] }) {
   return <Link href={href!} className="w-[min(54vw,236px)] shrink-0 text-left md:w-[min(15vw,210px)]">{body}</Link>;
 }
 
-function VideoCard({ song, queue }: { song: Song; queue: Song[] }) {
-  const playTrack = usePlayerStore((state) => state.playTrack);
+function VideoCard({ song }: { song: Song }) {
   const { requireAuth } = useLoginModal();
   return (
-    <button type="button" onClick={() => requireAuth(() => playTrack(song, queue))} className="relative h-[135px] w-[240px] shrink-0 overflow-hidden rounded-xl bg-white/[0.04] text-left">
-      <Thumbnail src={songImage(song)} alt="" className="h-full w-full object-cover" />
+    <button type="button" onClick={() => requireAuth(() => void playWithRadio(song))} className="relative h-[135px] w-[240px] shrink-0 overflow-hidden rounded-xl bg-white/[0.04] text-left">
+      <Thumbnail src={songArtwork(song)} alt="" className="h-full w-full object-cover" />
       <span className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/75 to-transparent px-3 pb-8 pt-3">
         <span className="line-clamp-2 text-sm font-semibold text-white">{song.title}</span>
         <span className="mt-0.5 block truncate text-xs text-white/65">{artistLine(song)}</span>
@@ -114,7 +109,7 @@ function CollectionCard({ item }: { item: Playlist }) {
   );
 }
 
-function SectionShelf({ section, queue }: { section: HomeSection; queue: Song[] }) {
+function SectionShelf({ section }: { section: HomeSection }) {
   const songs = section.items.filter((item): item is Song => "videoId" in item);
   const allSongs = songs.length === section.items.length;
   const videos = allSongs && songs.length > 0 && songs.every((song) => song.isMusicVideo);
@@ -129,19 +124,19 @@ function SectionShelf({ section, queue }: { section: HomeSection; queue: Song[] 
 
       <div className="flex gap-4 overflow-x-auto px-5 pb-1 md:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {section.items.map((item) => {
-          if (videos && "videoId" in item) return <VideoCard key={item.videoId} song={item} queue={queue} />;
+          if (videos && "videoId" in item) return <VideoCard key={item.videoId} song={item} />;
           if (collections && !("videoId" in item) && !("name" in item) && !item.id.startsWith("MPRE")) return <CollectionCard key={item.id} item={item} />;
-          return <SquareCard key={itemKey(item)} item={item} queue={queue} />;
+          return <SquareCard key={itemKey(item)} item={item} />;
         })}
       </div>
     </section>
   );
 }
 
-export function HomeShelves({ sections, queue }: { sections: HomeSection[]; queue: Song[] }) {
+export function HomeShelves({ sections }: { sections: HomeSection[] }) {
   return (
-    <div className="space-y-6 pb-8 pt-1 md:space-y-7 md:pb-10">
-      {sections.map((section) => <SectionShelf key={section.title} section={section} queue={queue} />)}
+    <div className="relative z-10 space-y-6 pb-8 pt-1 md:space-y-7 md:pb-10">
+      {sections.map((section) => <SectionShelf key={section.title} section={section} />)}
     </div>
   );
 }

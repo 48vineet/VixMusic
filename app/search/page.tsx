@@ -87,7 +87,7 @@ export default async function SearchPage({
               <SectionLabel>Songs</SectionLabel>
               <div className="space-y-2">
                 {results.songs.map((song: Song) => (
-                  <SongCard key={song.videoId} song={song} queue={results.songs} />
+                  <SongCard key={song.videoId} song={song} />
                 ))}
               </div>
             </section>

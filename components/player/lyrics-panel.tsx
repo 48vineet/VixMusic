@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePlayerStore } from "@/lib/player/store";
 import { refetchLyricsForTrack } from "@/lib/player/audio";
+import { parseDuration } from "@/lib/player/duration";
 import { parseSyncedLyrics, isSyncedLyrics } from "@/lib/lyrics";
 import type { LyricLine } from "@/lib/lyrics";
 
@@ -146,9 +147,7 @@ export function LyricsPanel({ currentTime, audioDuration, seek }: LyricsPanelPro
 
   function handleRefresh() {
     if (!currentTrack) return;
-    const durationSec = currentTrack.duration
-      ? parseInt(currentTrack.duration, 10) || 0
-      : Math.round(audioDuration);
+    const durationSec = parseDuration(currentTrack.duration) || Math.round(audioDuration);
     const artist = currentTrack.artists
       .map((a) => a.name.replace(/\s*-\s*Topic$/i, "").replace(/\s*-?\s*Vevo$/i, "").trim())
       .filter(Boolean)
