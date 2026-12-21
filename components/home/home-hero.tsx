@@ -111,16 +111,11 @@ export function HomeHero({ song, greeting }: { song: Song; greeting: string }) {
   }
 
   return (
-    <section className="relative -mx-4 -mt-6 h-[clamp(430px,60svh,600px)] overflow-visible bg-[#101012] md:-mx-6 md:-mt-6 md:h-[clamp(430px,68vh,640px)]">
+    <section className="relative -mx-4 -mt-6 h-[clamp(430px,60svh,600px)] overflow-visible md:-mx-6 md:-mt-6 md:h-[clamp(430px,68vh,640px)]">
       <div className="absolute inset-x-0 top-0 -bottom-[84px] overflow-hidden">
-        <HeroArtwork songId={selected.videoId} src={songArtwork(selected)} alt="" className="absolute -inset-[12%] h-[124%] w-[124%] scale-110 object-cover blur-[32px]" activeOpacity="opacity-55" />
-        <div className="absolute inset-0 bg-[#101012]/55" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_76%_45%,rgba(124,58,237,.18),transparent_54%)]" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#101012]/90 via-[#101012]/45 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#101012]/20 via-transparent to-[#101012]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#101012]/60 via-[#101012]/25 to-transparent [mask-image:linear-gradient(#000_50%,transparent)]" />
         <div className="absolute right-0 top-0 h-[calc(100%+44px)] w-[48%] md:w-[clamp(260px,42%,600px)]">
-          <HeroArtwork songId={selected.videoId} src={songArtwork(selected, 1200)} alt="" className="absolute inset-0 h-full w-full object-cover [mask-image:linear-gradient(90deg,transparent_0%,#000_25%,#000_76%,transparent_100%)]" activeOpacity="opacity-100" />
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#101012]" />
+          <HeroArtwork songId={selected.videoId} src={songArtwork(selected, 1200)} alt="" className="absolute inset-0 h-full w-full object-cover [mask-image:linear-gradient(90deg,transparent_0%,#000_25%,#000_76%,transparent_100%),linear-gradient(#000_55%,transparent_95%)] [mask-composite:intersect]" activeOpacity="opacity-100" />
         </div>
       </div>
 

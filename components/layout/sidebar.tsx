@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Home,
   Compass,
@@ -20,6 +20,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
+import { Dock, DockItem } from "@/components/ui/dock";
 import { useMobileMenu } from "./mobile-menu-context";
 
 const mainLinks = [
@@ -190,16 +191,69 @@ export function Sidebar() {
   );
 }
 
+const MAX_ITEM_SIZE = 40;
+const MIN_ITEM_SIZE = 22;
+
+/** Item size that lets the whole dock fit its panel, magnified items included. */
+function useDockItemSize() {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [itemSize, setItemSize] = useState(MAX_ITEM_SIZE);
+
+  useEffect(() => {
+    if (!panelRef.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      // About 200px of logo, toggle, dividers and gaps; the 2.5 is room to grow
+      const itemCount = mainLinks.length + libraryLinks.length + 1;
+      const size = Math.floor((entry.contentRect.height - 200) / (itemCount + 2.5));
+      setItemSize(Math.min(Math.max(size, MIN_ITEM_SIZE), MAX_ITEM_SIZE));
+    });
+    observer.observe(panelRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return { panelRef, itemSize };
+}
+
+interface RailLinkProps {
+  href: string;
+  label: string;
+  collapsed: boolean;
+  active?: boolean;
+  children: ReactNode;
+}
+
+function RailLink({ href, label, collapsed, active = false, children }: RailLinkProps) {
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      className={`group flex w-full items-center gap-3 rounded-full text-[13px] font-medium transition-colors focus-visible:outline-none ${active ? "text-white" : "text-white/55 hover:text-white"}`}
+    >
+      <DockItem label={collapsed ? label : undefined}>
+        <span
+          className={`flex h-full w-full items-center justify-center overflow-hidden rounded-full transition-colors group-focus-visible:ring-2 group-focus-visible:ring-white/60 ${active ? "bg-neutral-600" : "bg-neutral-800 group-hover:bg-neutral-700"}`}
+        >
+          {children}
+        </span>
+      </DockItem>
+      {!collapsed && <span className="truncate">{label}</span>}
+    </Link>
+  );
+}
+
 function DesktopRail() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(true);
   const { user } = useCurrentUser();
+  const { panelRef, itemSize } = useDockItemSize();
   const links = [...mainLinks, ...libraryLinks];
 
   return (
-    <aside className={`hidden shrink-0 transition-[width] duration-300 ease-out md:flex md:flex-col ${collapsed ? "md:w-[60px]" : "md:w-[216px]"}`}>
-      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#101012] p-2">
-        <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : "justify-between"}`}>
+    // Above the page, because magnified items and labels reach over it
+    <aside className={`relative z-30 hidden shrink-0 transition-[width] duration-300 ease-out md:flex md:flex-col ${collapsed ? "md:w-[60px]" : "md:w-[216px]"}`}>
+      <div ref={panelRef} className="flex h-full min-h-0 flex-col rounded-2xl bg-neutral-900 px-2.5 py-2">
+        <div className={`flex shrink-0 items-center gap-2 ${collapsed ? "flex-col" : "justify-between"}`}>
           <Link href="/" aria-label="VixMusic home" title="VixMusic" className={`flex h-9 min-w-0 items-center gap-2 text-white ${collapsed ? "justify-center" : "px-1"}`}>
             <Music2 size={19} strokeWidth={2} className="shrink-0 text-[var(--color-accent-soft)]" />
             {!collapsed && <span className="truncate text-[15px] font-semibold tracking-tight">VixMusic</span>}
@@ -215,48 +269,33 @@ function DesktopRail() {
           </button>
         </div>
 
-        <div className="my-3 h-px shrink-0 bg-white/[0.07]" />
+        {/* The margin keeps shrunken items centered in the rail */}
+        <Dock itemSize={itemSize} className="flex min-h-0 flex-1 flex-col" style={{ marginLeft: (MAX_ITEM_SIZE - itemSize) / 2 }}>
+          <nav aria-label="Main navigation" className="flex min-h-0 flex-1 flex-col justify-center gap-1.5">
+            {links.map(({ href, label, icon: Icon }, index) => {
+              const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+              return (
+                <Fragment key={href}>
+                  {index === mainLinks.length && <div className="my-1 h-px shrink-0 bg-white/[0.07]" />}
+                  <RailLink href={href} label={label} collapsed={collapsed} active={active}>
+                    <Icon strokeWidth={active ? 2 : 1.7} className="h-1/2 w-1/2" />
+                  </RailLink>
+                </Fragment>
+              );
+            })}
+          </nav>
 
-        <nav aria-label="Main navigation" className="flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {links.map(({ href, label, icon: Icon }, index) => {
-            const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
-            const showSection = index === mainLinks.length;
-            return (
-              <div key={href}>
-                {showSection && <div className="my-2 h-px bg-white/[0.07]" />}
-                <Link
-                  href={href}
-                  aria-label={label}
-                  title={collapsed ? label : undefined}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[13px] font-medium transition-colors ${collapsed ? "justify-center px-0" : ""} ${active ? "bg-white/[0.09] text-white" : "text-white/48 hover:bg-white/[0.05] hover:text-white/80"}`}
-                >
-                  <Icon size={18} strokeWidth={active ? 2 : 1.7} className={`shrink-0 ${active ? "text-white" : "text-white/45"}`} />
-                  {!collapsed && <span className="truncate">{label}</span>}
-                </Link>
-              </div>
-            );
-          })}
-        </nav>
-
-        <div className="mt-auto border-t border-white/[0.07] pt-2">
-          {user ? (
-            <Link href="/settings" aria-label={user.name} title={collapsed ? user.name : undefined} className={`flex min-h-10 items-center gap-2.5 rounded-[10px] px-1.5 text-white/70 hover:bg-white/[0.05] ${collapsed ? "justify-center" : ""}`}>
-              {user.picture ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={user.picture} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
-              ) : (
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-xs font-semibold text-white/85">{user.name[0]?.toUpperCase()}</span>
-              )}
-              {!collapsed && <span className="truncate text-xs">{user.name}</span>}
-            </Link>
-          ) : (
-            <Link href="/login" aria-label="Sign in" title={collapsed ? "Sign in" : undefined} className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[13px] text-white/50 hover:bg-white/[0.05] hover:text-white/85 ${collapsed ? "justify-center px-0" : ""}`}>
-              <LogIn size={18} className="shrink-0" />
-              {!collapsed && <span>Sign in</span>}
-            </Link>
-          )}
-        </div>
+          <RailLink href={user ? "/settings" : "/login"} label={user ? user.name : "Sign in"} collapsed={collapsed}>
+            {!user ? (
+              <LogIn strokeWidth={1.7} className="h-1/2 w-1/2" />
+            ) : user.picture ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={user.picture} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <span className="text-xs font-semibold">{user.name[0]?.toUpperCase()}</span>
+            )}
+          </RailLink>
+        </Dock>
       </div>
     </aside>
   );

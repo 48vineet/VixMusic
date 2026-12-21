@@ -1,5 +1,6 @@
 import { HomeFeed } from "@/components/home/home-feed";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { LiquidEffectAnimation } from "@/components/ui/liquid-effect-animation";
 import type { Song } from "@/lib/models/types";
 import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
@@ -29,7 +30,14 @@ export default async function Home() {
   const greeting = getGreeting();
 
   return (
-    <div className="flex min-h-full flex-col md:-mt-[104px]">
+    <div className="relative isolate flex min-h-full flex-col md:-mt-[72px]">
+      {/* Fills the page edge to edge (undoing main's padding) and stays put while content scrolls */}
+      <div className="pointer-events-none absolute -inset-x-4 -bottom-28 -top-6 -z-10 md:-inset-x-6">
+        <div className="sticky top-0 h-dvh">
+          <LiquidEffectAnimation className="absolute inset-0" />
+          <div className="absolute inset-0 bg-[#101012]/55" />
+        </div>
+      </div>
       <HomeFeed sections={sections} featured={featured} greeting={greeting} />
       <SiteFooter />
     </div>

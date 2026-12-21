@@ -8,8 +8,8 @@ import {
   useAudioPlayer,
 } from "@/lib/player/audio";
 import { useEffect, useRef, useState } from "react";
-import { Expand, ListMusic, Music2, Repeat, Repeat1, Shuffle } from "lucide-react";
 import { usePlayerStore } from "@/lib/player/store";
+import { formatTime, MusicPlayerCard } from "@/components/player/music-player-card";
 import { LyricsPanel } from "@/components/player/lyrics-panel";
 import { YouTubeIframePlayer } from "@/components/player/youtube-iframe-player";
 import { songArtwork, songArtworkFallback } from "@/lib/thumbnail";
@@ -67,14 +67,6 @@ function IconHeart({ filled, size = 18 }: { filled: boolean; size?: number }) {
   );
 }
 
-function IconVolume({ size = 16 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true">
-      <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" />
-    </svg>
-  );
-}
-
 // ── Primitives ─────────────────────────────────────────────────────────────
 
 function GhostButton({
@@ -98,19 +90,6 @@ function GhostButton({
       <span className="player-skip-glyph">{children}</span>
     </button>
   );
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function formatTime(s: number): string {
-  if (!isFinite(s) || s < 0) return "0:00";
-  const m = Math.floor(s / 60);
-  const sec = Math.floor(s % 60);
-  return `${m}:${sec.toString().padStart(2, "0")}`;
-}
-
-function getPlayerBarThumbnail(track: { videoId: string; thumbnailUrl?: string }): string {
-  return track.thumbnailUrl || `https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`;
 }
 
 export function ArtworkAmbience({ videoId }: { videoId: string }) {
@@ -144,54 +123,6 @@ export function ArtworkAmbience({ videoId }: { videoId: string }) {
         />
       ))}
       <div className="player-ambience-grade absolute inset-0" />
-    </div>
-  );
-}
-
-// ── QueueSheet ────────────────────────────────────────────────────────────────
-
-export function QueueSheet() {
-  const queue = usePlayerStore((state) => state.queue);
-  const currentTrack = usePlayerStore((state) => state.currentTrack);
-  const queueOpen = usePlayerStore((state) => state.queueOpen);
-  const toggleQueue = usePlayerStore((state) => state.toggleQueue);
-  const playTrack = usePlayerStore((state) => state.playTrack);
-
-  if (!queueOpen) return null;
-
-  return (
-    <div className="fixed inset-y-0 right-0 z-40 w-full max-w-sm border-l border-white/5 bg-[var(--color-surface)] p-6">
-      <div className="mb-5 flex items-center justify-between">
-        <h2 className="text-sm font-medium tracking-wide text-white/90">Queue</h2>
-        <button
-          type="button"
-          onClick={toggleQueue}
-          className="text-xs text-white/40 transition-colors hover:text-white"
-        >
-          Close
-        </button>
-      </div>
-      <div className="space-y-1 overflow-y-auto pb-24">
-        {queue.map((song) => {
-          const active = currentTrack?.videoId === song.videoId;
-          return (
-            <button
-              key={song.videoId}
-              type="button"
-              onClick={() => playTrack(song, queue)}
-              className={`w-full rounded-xl px-3 py-2.5 text-left transition-colors ${active
-                ? "bg-[var(--color-accent)] text-white"
-                : "text-white/70 hover:bg-white/5 hover:text-white"
-                }`}
-            >
-              <p className="truncate text-sm font-medium">{song.title}</p>
-              <p className="truncate text-xs text-white/40">
-                {song.artists.map((a) => a.name).join(", ")}
-              </p>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -365,33 +296,16 @@ export function FullPlayer({ currentTime, duration, seek }: FullPlayerProps) {
 export function PlayerBar() {
   const { pane, togglePane } = useDesktopPane();
   const currentTrack = usePlayerStore((state) => state.currentTrack);
-  const isPlaying = usePlayerStore((state) => state.isPlaying);
-  const play = usePlayerStore((state) => state.play);
-  const pause = usePlayerStore((state) => state.pause);
-  const next = usePlayerStore((state) => state.next);
-  const previous = usePlayerStore((state) => state.previous);
-  const shuffle = usePlayerStore((state) => state.shuffle);
-  const repeatMode = usePlayerStore((state) => state.repeatMode);
-  const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
-  const toggleRepeat = usePlayerStore((state) => state.toggleRepeat);
   const volume = usePlayerStore((state) => state.volume);
   const isMuted = usePlayerStore((state) => state.isMuted);
-  const setVolume = usePlayerStore((state) => state.setVolume);
-  const toggleQueue = usePlayerStore((state) => state.toggleQueue);
   const toggleExpanded = usePlayerStore((state) => state.toggleExpanded);
-  const likedIds = usePlayerStore((state) => state.likedIds);
-  const toggleLike = usePlayerStore((state) => state.toggleLike);
 
   const { currentTime, duration, error, seek } = useAudioPlayer();
 
-  function openPane(kind: "lyrics" | "queue") {
-    if (window.matchMedia("(min-width: 1280px)").matches) {
-      togglePane(kind);
-    } else if (kind === "queue") {
-      toggleQueue();
-    } else {
-      toggleExpanded();
-    }
+  function openLyrics() {
+    // The side pane only exists from xl up; the full player shows lyrics everywhere else
+    if (window.matchMedia("(min-width: 1280px)").matches) togglePane("lyrics");
+    else toggleExpanded();
   }
 
   return (
@@ -406,128 +320,17 @@ export function PlayerBar() {
         onFatalError={handleYouTubeFatalError}
       />
       <FullPlayer currentTime={currentTime} duration={duration} seek={seek} />
-      <QueueSheet />
 
-      <div className="fixed inset-x-3 bottom-4 z-20 md:static md:min-w-0 md:flex-1">
-        <div className="@container relative mx-auto grid w-[min(100%,560px)] grid-cols-[minmax(0,1fr)_auto] grid-rows-1 items-center gap-x-2 rounded-[18px] bg-[#101012] px-3 py-[9px] shadow-[0_18px_70px_rgba(0,0,0,0.45)] md:flex md:h-[72px] md:w-full md:rounded-[22px] md:px-5 md:py-1">
-          {/* Left — track info + like (1/3) */}
-          <div className="flex w-full min-w-0 items-center gap-2 md:flex-1 md:basis-0 md:gap-3">
-            <button
-              type="button"
-              onClick={toggleExpanded}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left md:gap-4"
-            >
-              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[10px] bg-white/5 ring-1 ring-white/10 md:h-11 md:w-11 md:rounded-[8px]">
-                <Thumbnail
-                  src={
-                    currentTrack
-                      ? getPlayerBarThumbnail(currentTrack)
-                      : undefined
-                  }
-                  alt={currentTrack?.title ?? "No track"}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-white/90 md:text-sm">
-                  {currentTrack?.title ?? "Nothing playing"}
-                </p>
-                <p className="truncate text-xs text-white/45 md:text-xs">
-                  {error ? (
-                    <span className="text-red-400">{error}</span>
-                  ) : (
-                    currentTrack?.artists.map((a) => a.name).join(", ") ?? "Pick something from the feed"
-                  )}
-                </p>
-              </div>
-            </button>
-            {currentTrack && (
-              <button
-                type="button"
-                onClick={() => toggleLike(currentTrack)}
-                aria-label="Like"
-                className={`hidden shrink-0 p-2 transition-colors @2xl:inline-flex ${likedIds.has(currentTrack.videoId) ? "text-red-400" : "text-white/25 hover:text-white/70"
-                  }`}
-              >
-                <IconHeart filled={likedIds.has(currentTrack.videoId)} size={20} />
-              </button>
-            )}
-          </div>
-
-
-          {/* Center — transport + seek (1/3, always centered) */}
-          <div className="contents md:flex md:w-[36%] md:flex-col md:items-center md:gap-1">
-            <div className="player-bar-controls flex items-center justify-end gap-0.5 md:justify-center md:gap-1">
-              <GhostButton onClick={toggleShuffle} label={shuffle ? "Turn shuffle off" : "Turn shuffle on"} className={`player-bar-icon hidden h-10 w-10 @2xl:flex ${shuffle ? "text-white" : ""}`}>
-                <Shuffle size={17} />
-              </GhostButton>
-              <GhostButton onClick={previous} label="Previous" className="hidden player-transport-compact md:flex">
-                <IconPrev size={24} />
-              </GhostButton>
-              <button
-                type="button"
-                onClick={isPlaying ? pause : play}
-                className={`player-transport-toggle player-transport-compact relative flex items-center justify-center text-white ${isPlaying ? "is-playing" : ""}`}
-                aria-label={isPlaying ? "Pause" : "Play"}
-              >
-                <span className={`player-toggle-glyph ${isPlaying ? "is-away" : ""}`}><IconPlay size={26} /></span>
-                <span className={`player-toggle-glyph ${isPlaying ? "" : "is-away"}`}><IconPause size={26} /></span>
-              </button>
-              <GhostButton onClick={next} label="Next" className="player-transport-compact">
-                <IconNext size={24} />
-              </GhostButton>
-              <GhostButton onClick={toggleRepeat} label={`Repeat ${repeatMode}`} className={`player-bar-icon hidden h-10 w-10 @2xl:flex ${repeatMode !== "off" ? "text-white" : ""}`}>
-                {repeatMode === "one" ? <Repeat1 size={17} /> : <Repeat size={17} />}
-              </GhostButton>
-            </div>
-            <div className="player-bar-progress hidden w-full max-w-sm items-center gap-2 md:flex md:gap-2">
-              <span className="w-10 text-right text-[10px] leading-none tabular-nums text-white/40">
-                {formatTime(currentTime)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={duration || 0}
-                value={Math.min(currentTime, duration || 0)}
-                onChange={(e) => seek(Number(e.target.value))}
-                className="player-range h-[3px] flex-1 cursor-pointer accent-white"
-              />
-              <span className="w-10 text-[10px] leading-none tabular-nums text-white/40">{formatTime(duration)}</span>
-            </div>
-          </div>
-
-          {/* Right — lyrics, queue and volume (1/3) */}
-          <div className="hidden shrink-0 items-center justify-end @2xl:flex-1 @2xl:basis-0 md:flex">
-            <div className="flex shrink-0 items-center gap-1">
-              <GhostButton onClick={() => openPane("lyrics")} label="Lyrics" className={`player-bar-icon h-10 w-10 ${pane === "lyrics" ? "text-white" : ""}`}>
-                <Music2 size={20} />
-              </GhostButton>
-              <GhostButton onClick={() => openPane("queue")} label="Queue" className={`player-bar-icon h-10 w-10 ${pane === "queue" ? "text-white" : ""}`}>
-                <ListMusic size={22} />
-              </GhostButton>
-              <div className="hidden items-center gap-1.5 @3xl:flex">
-                <span className="text-white/30">
-                  <IconVolume size={18} />
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={volume}
-                  onChange={(e) => setVolume(Number(e.target.value))}
-                  className="player-range h-1 w-12 cursor-pointer accent-white"
-                />
-              </div>
-              <GhostButton onClick={toggleExpanded} label="Expand player" className="player-bar-icon hidden h-10 w-10 @2xl:flex">
-                <Expand size={18} />
-              </GhostButton>
-            </div>
-          </div>
-
-        </div>
+      <div className="fixed inset-x-3 bottom-3 z-20 md:absolute md:bottom-4 md:left-auto md:right-4 md:w-[352px]">
+        <MusicPlayerCard
+          currentTime={currentTime}
+          duration={duration}
+          error={error}
+          seek={seek}
+          onLyrics={openLyrics}
+          lyricsOpen={pane === "lyrics"}
+        />
       </div>
     </>
   );
 }
-

@@ -46,13 +46,11 @@ export default function RootLayout({
                     <Suspense fallback={null}>
                       <TopNav />
                     </Suspense>
-                    <main className="flex-1 px-4 py-6 pb-28 md:px-6 md:pb-28 md:pt-[128px]">{children}</main>
+                    <main className="flex-1 px-4 py-6 pb-28 md:px-6 md:pb-28 md:pt-[96px]">{children}</main>
                   </div>
-                  {/* From md: two pills floating over the top of the page. Below md the player floats at the bottom and search is in TopNav. */}
-                  <div className="contents md:absolute md:inset-x-4 md:top-4 md:z-20 md:mx-auto md:flex md:max-w-[1240px] md:gap-3">
-                    <PlayerBar />
-                    <NavSearchPill />
-                  </div>
+                  {/* Both float over the page: search top center from md (in TopNav below that), player bottom right */}
+                  <NavSearchPill />
+                  <PlayerBar />
                   </div>
                   <DesktopSidePane />
                 </div>

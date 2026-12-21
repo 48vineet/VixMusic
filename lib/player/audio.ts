@@ -241,6 +241,12 @@ export function handleYouTubeStateChange(
       }
       break;
     case YTPlayerState.ENDED:
+      if (store.repeatMode === "one") {
+        // Same videoId, so the player is not recreated and has to be rewound
+        player.seekTo(0, true);
+        player.playVideo();
+        break;
+      }
       store.next();
       break;
     default:

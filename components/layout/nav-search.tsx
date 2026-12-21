@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
+import { LiquidMetalBorder } from "@/components/ui/liquid-metal-border";
 
 interface NavSearchContextValue {
   query: string;
@@ -96,7 +97,7 @@ function NavSearchField() {
     <form
       role="search"
       onSubmit={onSubmit}
-      className="hidden h-[72px] w-[190px] shrink-0 items-center gap-3 rounded-[22px] bg-[#101012] px-5 shadow-[0_18px_70px_rgba(0,0,0,0.45)] transition-colors focus-within:bg-[#1a1a1e] md:flex lg:w-[280px]"
+      className="flex h-[52px] items-center gap-3 px-5"
     >
       <Search size={16} className="shrink-0 text-white/45" aria-hidden="true" />
       <input
@@ -115,11 +116,16 @@ function NavSearchField() {
   );
 }
 
-/** Desktop search, as its own pill next to the player. */
+/** Desktop search, as a pill floating over the top of the page. */
 export function NavSearchPill() {
   return (
     <NavSearchProvider>
-      <NavSearchField />
+      <LiquidMetalBorder
+        className="absolute inset-x-4 top-4 z-20 mx-auto hidden max-w-xl rounded-full md:block"
+        innerClassName="rounded-full"
+      >
+        <NavSearchField />
+      </LiquidMetalBorder>
     </NavSearchProvider>
   );
 }
@@ -142,9 +148,9 @@ export function NavSearchMobile() {
         <form
           role="search"
           onSubmit={onSubmit}
-          className="absolute inset-x-0 top-[calc(100%+10px)] z-50 flex md:hidden"
+          className="absolute inset-x-0 top-[calc(100%+10px)] z-50 md:hidden"
         >
-          <div className="flex h-12 w-full min-w-0 items-center gap-3 rounded-2xl bg-[#111]/95 px-4 shadow-[0_16px_48px_rgba(0,0,0,.45)] backdrop-blur-2xl">
+          <LiquidMetalBorder className="rounded-full" innerClassName="flex h-12 items-center gap-3 rounded-full px-4">
             <Search size={17} className="shrink-0 text-white/45" aria-hidden="true" />
             <input
               autoFocus
@@ -162,7 +168,7 @@ export function NavSearchMobile() {
                 <X size={15} aria-hidden="true" />
               </button>
             )}
-          </div>
+          </LiquidMetalBorder>
         </form>
       )}
     </>

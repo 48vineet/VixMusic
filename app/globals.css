@@ -153,23 +153,6 @@ a {
   transition: transform .24s cubic-bezier(.2,.8,.2,1);
 }
 .player-transport-toggle:active { transform: scale(.92); }
-.player-transport-compact.player-transport-skip,
-.player-transport-toggle.player-transport-compact {
-  width: 44px;
-  height: 44px;
-}
-.player-bar-icon.player-transport-skip {
-  width: 40px;
-  height: 40px;
-}
-@media (min-width: 768px) {
-  .player-transport-compact.player-transport-skip,
-  .player-transport-toggle.player-transport-compact { width: 44px; height: 44px; }
-}
-@media (max-width: 767px) {
-  .player-bar-controls { grid-column: 2; grid-row: 1; }
-  .player-bar-progress { grid-column: 1 / -1; grid-row: 2; max-width: none; min-width: 0; }
-}
 .player-toggle-glyph {
   position: absolute;
   display: flex;

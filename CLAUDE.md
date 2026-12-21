@@ -79,10 +79,12 @@ Sign-in is optional: `requireAuth(cb)` deliberately just runs `cb`. `AUTH_SECRET
 - Dark theme only. Colors are CSS variables in `app/globals.css`.
 - `globals.css` sets `border: none !important` on every element, so Tailwind `border-*` classes do nothing. Use `ring-*`, shadows or backgrounds.
 - The scroll container is a div in `app/layout.tsx`, not `window`.
-- From `md`, the player and search are two separate pills floating over the top of the content column (`app/layout.tsx`); `main` has top padding to clear them. On mobile the player floats at the bottom and search is an icon in `layout/top-nav.tsx`. The player pill uses container queries (`@2xl:` etc.), because its width depends on the side pane. The lyrics/queue side pane appears from `xl`; below that the full player and queue sheet are used.
+- Search is a pill at the top center of the content column (an icon in `layout/top-nav.tsx` on mobile). The player is a floating card at the bottom right (`player/music-player-card.tsx`), which can be minimized and starts minimized on phones. Both sit in the content column in `app/layout.tsx`, so they move aside for the side pane, and both use `ui/liquid-metal-border.tsx`. The player's border only shows while a song plays (`active` prop). Each border is its own WebGL context; browsers cap those at about 16, so don't put it on list items. The lyrics/queue side pane appears from `xl`; below that the Lyrics button opens the full player.
+- The desktop sidebar is a vertical dock (`ui/dock.tsx`): items grow near the pointer and spill over the page, so its panel must not clip overflow. Item size shrinks on short windows (`useDockItemSize`).
 - Song thumbnails from YouTube are 120px. Use `songArtwork(song, size)` from `lib/thumbnail.ts` for anything larger than a list row.
 - Use `components/ui/thumbnail.tsx` for artwork; it handles missing images and takes a `fallbackSrc`.
-- `cards/{album,artist,playlist}-card.tsx` only re-export from `song-card.tsx`. `FullPlayer` and `QueueSheet` live in `player-bar.tsx`.
+- Home has a WebGL liquid background (`components/ui/liquid-effect-animation.tsx`, from `threejs-components`) behind its content, so home sections must stay transparent. It moves only in response to the pointer, by design. It ripples whatever is in `public/backgrounds/liquid.jpg`, so that image must not contain text. The scene is a session-wide singleton on purpose: the library's `dispose()` leaks listeners that restart rendering. With reduced motion only the still image shows.
+- `cards/{album,artist,playlist}-card.tsx` only re-export from `song-card.tsx`. `FullPlayer` lives in `player-bar.tsx`.
 
 ## Not wired up
 
