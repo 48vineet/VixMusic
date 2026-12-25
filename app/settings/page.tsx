@@ -9,14 +9,8 @@ import {
   type AudioEnhancementsConfig,
   type EQBand,
 } from "@/lib/player/audio-fx";
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-white/40">
-      {children}
-    </h2>
-  );
-}
+import { Page, PageHeader, SectionTitle } from "@/components/layout/page";
+import { Reveal } from "@/components/ui/reveal";
 
 export default function SettingsPage() {
   const [config, setConfig] = useState<AudioEnhancementsConfig>(getAudioConfig);
@@ -40,22 +34,18 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-16 px-4 py-8">
-      {/* Header — clean, minimal, typographic */}
-      <header className="flex flex-col gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Audio</p>
-        <h1 className="text-4xl font-semibold tracking-tight text-white">Settings</h1>
-      </header>
+    <Page>
+      <PageHeader eyebrow="Audio" title="Settings" />
 
       {/* EQ Section */}
-      <section className="space-y-8">
+      <Reveal as="section" className="max-w-4xl space-y-8">
         <div className="flex items-center justify-between">
-          <SectionLabel>Equalizer</SectionLabel>
+          <SectionTitle>Equalizer</SectionTitle>
           <button
             onClick={() => updateConfig({ eqEnabled: !config.eqEnabled })}
             className={`rounded-full px-5 py-1.5 text-xs font-bold uppercase tracking-wider transition-all ${config.eqEnabled
                 ? "bg-[var(--color-accent)] text-white"
-                : "bg-white/5 text-white/40 hover:text-white/60"
+                : "bg-white/5 text-white/60 hover:text-white/60"
               }`}
           >
             {config.eqEnabled ? "Enabled" : "Disabled"}
@@ -68,24 +58,24 @@ export default function SettingsPage() {
             <button
               key={preset.name}
               onClick={() => applyPreset(preset.bands)}
-              className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-1.5 text-[11px] font-medium text-white/50 transition-colors hover:bg-white/5 hover:text-white"
+              className="rounded-full border border-white/5 bg-white/[0.07] px-3 py-1.5 text-[11px] font-medium text-white/70 transition-colors hover:bg-white/5 hover:text-white"
             >
               {preset.name}
             </button>
           ))}
           <button
             onClick={resetEQ}
-            className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-1.5 text-[11px] font-medium text-red-400/40 transition-colors hover:bg-red-400/10 hover:text-red-400"
+            className="rounded-full border border-white/5 bg-white/[0.07] px-3 py-1.5 text-[11px] font-medium text-red-300/80 transition-colors hover:bg-red-400/10 hover:text-red-400"
           >
             Reset
           </button>
         </div>
 
         {/* EQ Sliders — Professional Fader Look */}
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.03] bg-white/[0.01] p-6">
+        <div className="flex items-center justify-between rounded-2xl border border-white/[0.03] bg-white/[0.05] px-2 py-6 sm:gap-2 sm:px-6">
           {config.eqBands.map((band, i) => (
-            <div key={band.frequency} className="flex flex-1 flex-col items-center gap-3">
-              <span className="text-[10px] font-bold tabular-nums text-white/20">
+            <div key={band.frequency} className="flex min-w-0 flex-1 flex-col items-center gap-3">
+              <span className="text-[10px] font-bold tabular-nums text-white/45">
                 {band.gain > 0 ? "+" : ""}{band.gain}
               </span>
               <div className="relative flex h-32 w-1.5 justify-center rounded-full bg-white/5">
@@ -113,24 +103,24 @@ export default function SettingsPage() {
                   }}
                 />
               </div>
-              <span className="text-[9px] font-bold uppercase tracking-tighter text-white/30">{band.label}</span>
+              <span className="text-[8px] font-bold uppercase tracking-tighter sm:text-[9px] text-white/55">{band.label}</span>
             </div>
           ))}
         </div>
-      </section>
+      </Reveal>
 
       {/* Playback Settings */}
-      <section className="grid gap-12 sm:grid-cols-2">
+      <Reveal as="section" className="max-w-4xl grid gap-12 sm:grid-cols-2">
         {/* Normalization */}
         <div className="space-y-4">
-          <SectionLabel>Normalization</SectionLabel>
+          <SectionTitle>Normalization</SectionTitle>
           <div className="flex items-start justify-between gap-4">
-            <p className="text-sm leading-relaxed text-white/40">Keeps volume consistent between different tracks.</p>
+            <p className="text-sm leading-relaxed text-white/60">Keeps volume consistent between different tracks.</p>
             <button
               onClick={() => updateConfig({ normalizationEnabled: !config.normalizationEnabled })}
               className={`shrink-0 rounded-full px-4 py-1.5 text-[10px] font-bold uppercase tracking-widest transition-all ${config.normalizationEnabled
                   ? "bg-[var(--color-accent)] text-white"
-                  : "bg-white/5 text-white/40"
+                  : "bg-white/5 text-white/60"
                 }`}
             >
               {config.normalizationEnabled ? "On" : "Off"}
@@ -140,7 +130,7 @@ export default function SettingsPage() {
 
         {/* Crossfade */}
         <div className="space-y-4">
-          <SectionLabel>Crossfade ({config.crossfadeSeconds}s)</SectionLabel>
+          <SectionTitle>Crossfade ({config.crossfadeSeconds}s)</SectionTitle>
           <div className="flex flex-col gap-4">
             <input
               type="range"
@@ -151,21 +141,21 @@ export default function SettingsPage() {
               onChange={(e) => updateConfig({ crossfadeSeconds: Number(e.target.value) })}
               className="h-1 w-full cursor-pointer accent-[var(--color-accent)]"
             />
-            <p className="text-[10px] font-medium text-white/20 uppercase tracking-widest">
+            <p className="text-[10px] font-medium text-white/45 uppercase tracking-widest">
               Smooth transition between songs
             </p>
           </div>
         </div>
-      </section>
+      </Reveal>
 
       {/* Last.fm Scrobbling */}
-      <section className="space-y-6">
-        <SectionLabel>Last.fm Scrobbling</SectionLabel>
-        <div className="rounded-2xl border border-white/[0.03] bg-white/[0.01] p-6">
+      <Reveal as="section" className="max-w-4xl space-y-6">
+        <SectionTitle>Last.fm Scrobbling</SectionTitle>
+        <div className="rounded-2xl border border-white/[0.03] bg-white/[0.05] p-6">
           <LastFmSettings />
         </div>
-      </section>
-    </div>
+      </Reveal>
+    </Page>
   );
 }
 
@@ -195,27 +185,27 @@ function LastFmSettings() {
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="Username"
-          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/20 focus:border-white/10"
+          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/45 focus:border-white/10"
         />
         <input
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
           placeholder="API Key"
-          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/20 focus:border-white/10"
+          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/45 focus:border-white/10"
         />
         <input
           value={apiSecret}
           onChange={(e) => setApiSecret(e.target.value)}
           placeholder="API Secret"
           type="password"
-          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/20 focus:border-white/10"
+          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/45 focus:border-white/10"
         />
         <input
           value={sessionKey}
           onChange={(e) => setSessionKey(e.target.value)}
           placeholder="Session Key"
           type="password"
-          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/20 focus:border-white/10"
+          className="rounded-xl border border-white/5 bg-white/5 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/45 focus:border-white/10"
         />
       </div>
       <div className="flex gap-3 pt-2">
@@ -227,7 +217,7 @@ function LastFmSettings() {
         </button>
         <button
           onClick={handleClear}
-          className="rounded-xl border border-white/10 px-6 py-2 text-sm font-medium text-white/40 transition-colors hover:bg-red-500/10 hover:text-red-400"
+          className="rounded-xl border border-white/10 px-6 py-2 text-sm font-medium text-white/60 transition-colors hover:bg-red-500/10 hover:text-red-400"
         >
           Disconnect
         </button>

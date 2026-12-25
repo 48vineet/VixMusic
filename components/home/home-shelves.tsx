@@ -7,6 +7,7 @@ import { Thumbnail } from "@/components/ui/thumbnail";
 import { playWithRadio } from "@/lib/player/up-next";
 import { songArtwork } from "@/lib/thumbnail";
 import type { Album, Artist, HomeSection, Playlist, Song } from "@/lib/models/types";
+import { Reveal } from "@/components/ui/reveal";
 
 type HomeItem = Song | Album | Artist | Playlist;
 
@@ -116,20 +117,20 @@ function SectionShelf({ section }: { section: HomeSection }) {
   const collections = section.items.length > 0 && section.items.every((item) => !("videoId" in item) && !("name" in item) && !item.id.startsWith("MPRE"));
 
   return (
-    <section className="py-1">
+    <Reveal as="section" className="py-1">
       <div className="mb-2 flex items-center justify-between px-5 md:px-6">
         <h2 className="truncate text-[16px] font-semibold tracking-tight text-white/90">{section.title}</h2>
         <ChevronRight size={18} strokeWidth={1.9} className="shrink-0 text-white/40" aria-hidden="true" />
       </div>
 
-      <div className="flex gap-4 overflow-x-auto px-5 pb-1 md:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="page-bleed page-line flex gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {section.items.map((item) => {
           if (videos && "videoId" in item) return <VideoCard key={item.videoId} song={item} />;
           if (collections && !("videoId" in item) && !("name" in item) && !item.id.startsWith("MPRE")) return <CollectionCard key={item.id} item={item} />;
           return <SquareCard key={itemKey(item)} item={item} />;
         })}
       </div>
-    </section>
+    </Reveal>
   );
 }
 

@@ -6,14 +6,8 @@ import type { SpotifyTrack, SpotifyPlaylistInfo } from "@/lib/spotify";
 import { SongCard } from "@/components/cards/song-card";
 import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Song } from "@/lib/models/types";
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-white/40">
-      {children}
-    </h2>
-  );
-}
+import { Page, PageHeader, SectionTitle } from "@/components/layout/page";
+import { Reveal } from "@/components/ui/reveal";
 
 export default function SpotifyImportPage() {
   const [url, setUrl] = useState("");
@@ -82,24 +76,20 @@ export default function SpotifyImportPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-12 px-4 py-8">
-      {/* Header — clean, minimal, typographic */}
-      <header className="flex flex-col gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Import</p>
-        <h1 className="text-4xl font-semibold tracking-tight text-white">Spotify Import</h1>
-      </header>
+    <Page>
+      <PageHeader eyebrow="Import" title="Spotify Import" />
 
       {/* Input Section */}
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-white/40">
+      <Reveal className="flex max-w-3xl flex-col gap-4">
+        <p className="text-sm text-white/60">
           Paste a Spotify playlist URL to find matching tracks in your music library.
         </p>
-        <div className="flex gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row">
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://open.spotify.com/playlist/..."
-            className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none transition-colors focus:border-white/20 placeholder:text-white/20"
+            className="flex-1 rounded-xl border border-white/10 bg-white/[0.08] px-4 py-3 text-sm text-white outline-none transition-colors focus:border-white/20 placeholder:text-white/45"
             onKeyDown={(e) => e.key === "Enter" && handleImport()}
           />
           <button
@@ -111,7 +101,7 @@ export default function SpotifyImportPage() {
           </button>
         </div>
         {error && <p className="text-xs font-medium text-red-400/80">{error}</p>}
-      </div>
+      </Reveal>
 
       {/* Playlist Info */}
       {info && (
@@ -121,16 +111,16 @@ export default function SpotifyImportPage() {
           )}
           <div className="min-w-0">
             <h2 className="truncate text-xl font-semibold text-white">{info.title}</h2>
-            <p className="text-xs font-medium uppercase tracking-wider text-white/30">{tracks.length} tracks found</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-white/55">{tracks.length} tracks found</p>
           </div>
         </div>
       )}
 
       {/* Spotify Tracks List */}
       {tracks.length > 0 && matchedSongs.length === 0 && (
-        <section className="space-y-6">
+        <Reveal as="section" className="space-y-6">
           <div className="flex items-center justify-between gap-4">
-            <SectionLabel>Spotify Tracks</SectionLabel>
+            <SectionTitle>Spotify Tracks</SectionTitle>
             <button
               onClick={searchOnYouTubeMusic}
               disabled={searching}
@@ -142,32 +132,32 @@ export default function SpotifyImportPage() {
           <div className="flex flex-col gap-1">
             {tracks.slice(0, 30).map((track, i) => (
               <div key={i} className="group flex items-center gap-5 rounded-xl p-2 transition-colors hover:bg-white/5">
-                <span className="w-8 shrink-0 text-right text-sm font-bold tabular-nums text-white/20">
+                <span className="w-8 shrink-0 text-right text-sm font-bold tabular-nums text-white/45">
                   {i + 1}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">{track.name}</p>
-                  <p className="truncate text-xs text-white/40">{track.artist}</p>
+                  <p className="truncate text-xs text-white/60">{track.artist}</p>
                 </div>
               </div>
             ))}
           </div>
-        </section>
+        </Reveal>
       )}
 
       {/* Matched Results */}
       {matchedSongs.length > 0 && (
-        <section className="space-y-6">
-          <SectionLabel>
+        <Reveal as="section" className="space-y-6">
+          <SectionTitle>
             Matched tracks ({matchedSongs.length}/{tracks.length})
-          </SectionLabel>
+          </SectionTitle>
           <div className="flex flex-col gap-2">
             {matchedSongs.map((song) => (
               <SongCard key={song.videoId} song={song} queue={matchedSongs} />
             ))}
           </div>
-        </section>
+        </Reveal>
       )}
-    </div>
+    </Page>
   );
 }

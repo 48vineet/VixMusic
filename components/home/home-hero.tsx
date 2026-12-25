@@ -1,13 +1,30 @@
 "use client";
 
-import { Pause, Play } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { loadBeat } from "@/lib/player/beat";
 import { usePlayerStore } from "@/lib/player/store";
 import { playWithRadio } from "@/lib/player/up-next";
 import { songArtwork, songArtworkFallback } from "@/lib/thumbnail";
 import { useLoginModal } from "@/components/auth/login-modal-context";
-import { Thumbnail } from "@/components/ui/thumbnail";
+import { LiquidDrag } from "@/components/ui/liquid-drag";
 import type { Song } from "@/lib/models/types";
+import { Reveal } from "@/components/ui/reveal";
+
+export interface Suggestion {
+  song: Song;
+  /** Why it is suggested, such as "Because you played ...". */
+  reason: string;
+}
+
+// Edge to edge, with its text on the left line of the shelves below
+const CANVAS = "page-bleed page-line relative -mt-6";
+// Top padding clears the floating search bar
+const LAYOUT =
+  "relative flex h-[600px] flex-col items-center justify-end pb-8 pt-20 text-center md:h-[clamp(500px,72vh,680px)] md:items-start md:justify-center md:pb-10 md:pt-40 md:text-left";
+const GREETING = "absolute top-20 text-lg font-semibold tracking-tight text-white/80 md:left-0 md:top-28 md:text-xl";
+const ROUND_BUTTON =
+  "grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white/85 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white";
 
 function artistLine(song: Song) {
   return song.artists
@@ -21,125 +38,106 @@ function artistLine(song: Song) {
     .join(", ") || "VixMusic";
 }
 
-function HeroArtwork({
-  songId,
-  src,
-  alt,
-  className,
-  activeOpacity,
-}: {
-  songId: string;
-  src: string;
-  alt: string;
-  className: string;
-  activeOpacity: string;
-}) {
-  const [layers, setLayers] = useState([{ id: songId, src, active: true, ready: false }]);
-  const currentId = useRef(songId);
-  const cleanupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loadedIds = useRef(new Set<string>());
+/** Song titles carry notes like "(From ...)" that would shrink the big title to fit. */
+function shortTitle(title: string) {
+  if (title.length <= 22) return title;
+  const short = title.split(/\s*[([|]|\s+[-–]\s+/)[0].trim() || title;
+  return short.length > 36 ? `${short.slice(0, 35).trimEnd()}…` : short;
+}
 
-  const activate = useCallback((id: string) => {
-    if (currentId.current !== id) return;
-    loadedIds.current.add(id);
-    setLayers((previous) => previous.map((layer) => ({
-      ...layer,
-      ready: layer.ready || layer.id === id,
-      active: layer.id === id,
-    })));
-    if (cleanupTimer.current) clearTimeout(cleanupTimer.current);
-    cleanupTimer.current = setTimeout(() => {
-      if (currentId.current === id) {
-        loadedIds.current.forEach((loadedId) => {
-          if (loadedId !== id) loadedIds.current.delete(loadedId);
-        });
-        setLayers((previous) => previous.filter((layer) => layer.id === id));
-      }
-    }, 1400);
-  }, []);
-
-  useEffect(() => {
-    currentId.current = songId;
-    if (loadedIds.current.has(songId)) {
-      activate(songId);
-    } else {
-      setLayers((previous) => previous.some((layer) => layer.id === songId)
-        ? previous
-        : [...previous, { id: songId, src, active: false, ready: false }]);
-    }
-  }, [songId, src, activate]);
-
-  useEffect(() => () => {
-    if (cleanupTimer.current) clearTimeout(cleanupTimer.current);
-  }, []);
-
+/** Same size as the hero, so the shelves below don't jump when it arrives. */
+export function HomeHeroPlaceholder({ greeting }: { greeting: string }) {
   return (
-    <>
-      {layers.map((layer) => (
-        <Thumbnail
-          key={layer.id}
-          src={layer.src}
-          fallbackSrc={songArtworkFallback(layer.id)}
-          alt={alt}
-          aria-hidden="true"
-          onLoad={() => activate(layer.id)}
-          className={`${className} transition-opacity duration-[1200ms] ease-in-out motion-reduce:transition-none ${layer.active ? activeOpacity : "opacity-0"}`}
-        />
-      ))}
-    </>
+    <section aria-busy="true" className={CANVAS}>
+      <div className={LAYOUT}>
+        <h1 className={GREETING}>{greeting}</h1>
+      </div>
+    </section>
   );
 }
 
-export function HomeHero({ song, greeting }: { song: Song; greeting: string }) {
+/** Suggested songs on a music canvas, to drag through and play. Remount it with a new `key` to change them. */
+export function HomeHero({ suggestions, greeting }: { suggestions: Suggestion[]; greeting: string }) {
+  const [index, setIndex] = useState(0);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const play = usePlayerStore((state) => state.play);
   const pause = usePlayerStore((state) => state.pause);
   const { requireAuth } = useLoginModal();
 
-  const selected = currentTrack ?? song;
-  const selectedIsPlaying = isPlaying && currentTrack?.videoId === selected.videoId;
-  const artist = artistLine(selected);
+  // Lets the waves follow the song
+  useEffect(() => {
+    if (currentTrack && isPlaying) void loadBeat(currentTrack);
+  }, [currentTrack, isPlaying]);
+
+  const items = useMemo(() => suggestions.map(({ song }) => ({
+    title: shortTitle(song.title),
+    image: songArtwork(song),
+    fallbackImage: songArtworkFallback(song.videoId),
+  })), [suggestions]);
+
+  const { song, reason } = suggestions[index];
+  const isCurrent = currentTrack?.videoId === song.videoId;
+  const songIsPlaying = isCurrent && isPlaying;
 
   function handlePlay() {
-    if (currentTrack?.videoId === selected.videoId) {
-      if (isPlaying) pause();
-      else play();
-      return;
-    }
-    requireAuth(() => void playWithRadio(selected));
+    if (!isCurrent) requireAuth(() => void playWithRadio(song));
+    else if (isPlaying) pause();
+    else play();
   }
 
   return (
-    <section className="relative -mx-4 -mt-6 h-[clamp(430px,60svh,600px)] overflow-visible md:-mx-6 md:-mt-6 md:h-[clamp(430px,68vh,640px)]">
-      <div className="absolute inset-x-0 top-0 -bottom-[84px] overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-r from-[#101012]/60 via-[#101012]/25 to-transparent [mask-image:linear-gradient(#000_50%,transparent)]" />
-        <div className="absolute right-0 top-0 h-[calc(100%+44px)] w-[48%] md:w-[clamp(260px,42%,600px)]">
-          <HeroArtwork songId={selected.videoId} src={songArtwork(selected, 1200)} alt="" className="absolute inset-0 h-full w-full object-cover [mask-image:linear-gradient(90deg,transparent_0%,#000_25%,#000_76%,transparent_100%),linear-gradient(#000_55%,transparent_95%)] [mask-composite:intersect]" activeOpacity="opacity-100" />
-        </div>
-      </div>
-
-      <div className="relative z-10 flex h-full items-end px-5 pb-8 md:px-8 md:pb-10">
-        <div className="min-w-0 max-w-[92%] md:max-w-[min(68%,760px)]">
-          <p className="mb-3 text-sm font-semibold tracking-wide text-white/75 md:text-base">{greeting}</p>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-white/60">
-            {selectedIsPlaying ? "Now playing" : "Continue listening"}
-          </p>
-          <h1 className="line-clamp-2 text-[clamp(32px,5vw,58px)] font-bold leading-[1.02] tracking-[-0.05em] text-white [text-shadow:0_2px_28px_rgba(0,0,0,.32)]">
-            {selected.title}
-          </h1>
-          <p className="mt-2 max-w-full truncate text-sm text-white/70 md:text-base">{artist}</p>
-          <button
-            type="button"
-            onClick={handlePlay}
-            aria-label={selectedIsPlaying ? "Pause featured track" : "Play featured track"}
-            className="mt-5 inline-flex h-11 w-fit self-start items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#121214] shadow-[0_6px_28px_rgba(0,0,0,.2)] transition-transform active:scale-[0.96]"
+    <LiquidDrag
+      items={items}
+      playing={isPlaying}
+      playingImage={isPlaying && currentTrack ? songArtwork(currentTrack) : undefined}
+      playingFallbackImage={currentTrack ? songArtworkFallback(currentTrack.videoId) : undefined}
+      onIndexChange={setIndex}
+      ariaLabel="Suggested songs"
+      className={CANVAS}
+      // The colors run on behind the first shelf before they fade out
+      canvasClassName="-bottom-40"
+    >
+      <div className={LAYOUT}>
+        {/* The waves run along this line */}
+        <div data-liquid-wave aria-hidden="true" className="absolute inset-x-0 top-[38%] h-px md:top-1/2" />
+        <div className="flex w-full flex-col items-center md:max-w-[66%] md:items-start">
+          <h1 className={GREETING}>{greeting}</h1>
+          {/* The canvas draws the title over this one */}
+          <h2
+            data-liquid-title
+            title={song.title}
+            className="line-clamp-2 h-[2.2em] w-full text-[34px] font-bold leading-[1.06] tracking-[-0.035em] text-white group-data-[painted=true]/liquid:opacity-0 md:text-[clamp(44px,6vw,92px)]"
           >
-            {selectedIsPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-            {selectedIsPlaying ? "Pause" : "Play"}
-          </button>
+            {items[index].title}
+          </h2>
+          <Reveal className="mt-3 w-full md:mt-5">
+            <p className="truncate text-base font-medium text-white/90 md:text-lg">{artistLine(song)}</p>
+            <p className="mt-1 truncate text-sm text-white/60">{songIsPlaying ? "Now playing" : reason}</p>
+            <div className="mt-5 flex w-fit max-w-full flex-wrap items-center justify-center gap-3 rounded-full max-md:mx-auto group-focus-visible/liquid:ring-2 group-focus-visible/liquid:ring-white/60 group-focus-visible/liquid:ring-offset-8 group-focus-visible/liquid:ring-offset-transparent md:mt-7 md:justify-start">
+              <button
+                type="button"
+                onClick={handlePlay}
+                aria-label={`${songIsPlaying ? "Pause" : "Play"} ${song.title}`}
+                className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-7 text-sm font-semibold text-[#121214] transition-transform active:scale-[0.96]"
+              >
+                {songIsPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+                {songIsPlaying ? "Pause" : "Play"}
+              </button>
+              {suggestions.length > 1 && (
+                <>
+                  <button type="button" data-liquid-step="-1" aria-label="Previous song" className={ROUND_BUTTON}>
+                    <ChevronLeft size={20} aria-hidden="true" />
+                  </button>
+                  <button type="button" data-liquid-step="1" aria-label="Next song" className={ROUND_BUTTON}>
+                    <ChevronRight size={20} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
+          </Reveal>
         </div>
       </div>
-    </section>
+    </LiquidDrag>
   );
 }

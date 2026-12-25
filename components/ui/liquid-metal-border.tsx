@@ -37,10 +37,12 @@ interface LiquidMetalBorderProps {
   innerClassName?: string;
   /** When false the rim fades out and stops rendering. */
   active?: boolean;
+  /** Frosted see-through panel instead of a solid one. */
+  glass?: boolean;
 }
 
 /** Wraps any panel in a 2px animated liquid-metal rim. */
-export function LiquidMetalBorder({ children, className, innerClassName, active = true }: LiquidMetalBorderProps) {
+export function LiquidMetalBorder({ children, className, innerClassName, active = true, glass = false }: LiquidMetalBorderProps) {
   const shaderRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<ShaderMount | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -85,14 +87,19 @@ export function LiquidMetalBorder({ children, className, innerClassName, active 
         className={cn(
           "pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] bg-[linear-gradient(135deg,#f4f4f5,#52525b_30%,#e4e4e7_50%,#3f3f46_70%,#d4d4d8)] transition-opacity duration-300",
           !active && "opacity-0",
+          // Cut the middle out, or the metal would show through the glass
+          glass && "p-[2px] [mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)]",
         )}
       >
-        <div ref={shaderRef} className="h-full w-full" />
+        <div ref={shaderRef} className="absolute inset-0" />
       </div>
       <div
         className={cn(
           // Same corner as the outer box, less the rim
-          "relative overflow-hidden rounded-[22px] bg-[linear-gradient(180deg,#1b1b1e_0%,#0b0b0d_100%)]",
+          "relative overflow-hidden rounded-[22px]",
+          glass
+            ? "bg-[linear-gradient(180deg,rgba(255,255,255,0.14)_0%,rgba(255,255,255,0.04)_45%,rgba(255,255,255,0.08)_100%),linear-gradient(rgba(12,12,16,0.42),rgba(12,12,16,0.42))] shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),inset_0_-8px_16px_-10px_rgba(255,255,255,0.18)] backdrop-blur-xl backdrop-saturate-[1.8]"
+            : "bg-[linear-gradient(180deg,#1b1b1e_0%,#0b0b0d_100%)]",
           innerClassName,
         )}
       >

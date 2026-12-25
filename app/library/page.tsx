@@ -5,6 +5,8 @@ import Link from "next/link";
 import { SongCard } from "@/components/cards/song-card";
 import { usePlayerStore } from "@/lib/player/store";
 import type { Song } from "@/lib/models/types";
+import { EmptyState, Page, PageHeader } from "@/components/layout/page";
+import { Reveal } from "@/components/ui/reveal";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -159,34 +161,32 @@ export default function LibraryPage() {
   const currentLoading = tab === "liked" ? isLoadingLiked : tab === "history" ? isLoadingHistory : false;
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-12 px-4 py-8">
+    <Page>
       {/* Header */}
-      <header className="flex flex-col gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Your Music</p>
-        <h1 className="text-4xl font-semibold tracking-tight text-white">Library</h1>
+      <PageHeader eyebrow="Your music" title="Library">
         {loggedIn === true && (
-          <p className="flex items-center gap-1.5 text-xs text-white/40">
+          <p className="flex items-center gap-1.5 text-xs text-white/60">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-green-400" />
             Synced with your account
           </p>
         )}
         {loggedIn === false && (
-          <p className="text-xs text-white/40">
+          <p className="text-xs text-white/60">
             <Link href="/login" className="text-[var(--color-accent)] underline underline-offset-2">
               Sign in to sync
-            </Link>{" "}to sync your liked songs and history
+            </Link>{" "}your liked songs and history
           </p>
         )}
-      </header>
+      </PageHeader>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1">
+      <Reveal stagger={0} className="flex items-center gap-1">
         {tabs.map((t) => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
             className={`rounded-full px-5 py-2 text-sm font-medium transition-all ${
-              tab === t.key ? "bg-white/10 text-white" : "text-white/40 hover:text-white/70"
+              tab === t.key ? "bg-white/15 text-white" : "text-white/60 hover:text-white"
             }`}
           >
             {t.label}
@@ -194,12 +194,12 @@ export default function LibraryPage() {
             {t.key === "history" && historySongs.length > 0 && <span className="ml-2 opacity-40">{historySongs.length}</span>}
           </button>
         ))}
-      </div>
+      </Reveal>
 
       {/* Content */}
       <div className="min-h-[40vh]">
         {tab === "playlists" ? (
-          <div className="flex flex-col gap-8">
+          <Reveal key={tab} className="flex flex-col gap-8">
             <div className="flex max-w-md gap-3">
               <input
                 value={newPlaylistName}
@@ -216,10 +216,7 @@ export default function LibraryPage() {
               </button>
             </div>
             {playlists.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
-                <p className="text-sm font-medium text-white/70">No playlists yet</p>
-                <p className="text-sm text-white/40">Create your first playlist above to start organizing.</p>
-              </div>
+              <EmptyState title="No playlists yet">Create your first playlist above to start organizing.</EmptyState>
             ) : (
               <div className="grid gap-2">
                 {playlists.map((playlist) => (
@@ -245,13 +242,13 @@ export default function LibraryPage() {
                 ))}
               </div>
             )}
-          </div>
+          </Reveal>
         ) : currentLoading ? (
           /* Skeleton */
-          <div className="flex flex-col gap-2">
+          <div className="-mx-2 flex flex-col gap-1">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 rounded-2xl border border-white/5 bg-white/5 p-3">
-                <div className="h-14 w-14 shrink-0 animate-pulse rounded-xl bg-white/10" />
+              <div key={i} className="flex items-center gap-4 p-2">
+                <div className="h-12 w-12 shrink-0 animate-pulse rounded-lg bg-white/10" />
                 <div className="flex-1 space-y-2">
                   <div className="h-3.5 w-48 animate-pulse rounded bg-white/10" />
                   <div className="h-3 w-32 animate-pulse rounded bg-white/10" />
@@ -260,29 +257,26 @@ export default function LibraryPage() {
             ))}
           </div>
         ) : currentSongs.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
-            <p className="text-sm font-medium text-white/70">
-              {tab === "liked" ? "No liked songs" : "No history"}
-            </p>
-            <p className="text-sm text-white/40">
+          <EmptyState key={tab} title={tab === "liked" ? "No liked songs" : "No history"}>
+            <p>
               {tab === "liked"
                 ? (loggedIn ? "Like songs to see them here." : "Tap the ♥ in the player, or sign in to sync your library.")
                 : (loggedIn ? "Play music to build your history." : "Songs you listen to will appear here automatically.")}
             </p>
             {loggedIn === false && (
-              <Link href="/login" className="mt-2 rounded-full border border-white/15 px-5 py-2 text-sm text-white/60 hover:text-white">
+              <Link href="/login" className="rounded-full bg-white/10 px-5 py-2 text-sm font-medium text-white/85 hover:bg-white/20 hover:text-white">
                 Sign in to sync
               </Link>
             )}
-          </div>
+          </EmptyState>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="-mx-2 flex flex-col gap-1">
             {currentSongs.map((song) => (
-              <SongCard key={song.videoId} song={song} queue={currentSongs} />
+              <Reveal key={song.videoId} stagger={0}><SongCard song={song} queue={currentSongs} /></Reveal>
             ))}
           </div>
         )}
       </div>
-    </div>
+    </Page>
   );
 }

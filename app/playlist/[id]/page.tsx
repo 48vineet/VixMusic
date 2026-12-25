@@ -1,7 +1,8 @@
 import { SongCard } from "@/components/cards/song-card";
-import { Thumbnail } from "@/components/ui/thumbnail";
+import { CoverHeader, EmptyState, Page } from "@/components/layout/page";
 import type { Song } from "@/lib/models/types";
 import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
+import { Reveal } from "@/components/ui/reveal";
 
 interface PlaylistData {
   title: string;
@@ -63,28 +64,19 @@ export default async function PlaylistPage({
   const data = await getPlaylistData(id, browseParams);
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-8">
-      <section className="flex gap-6 rounded-[2rem] bg-[var(--color-surface)] p-6">
-        {data?.thumbnailUrl && (
-          <div className="h-40 w-40 shrink-0 overflow-hidden rounded-2xl">
-            <Thumbnail src={data.thumbnailUrl} alt={data.title} className="h-full w-full object-cover" />
-          </div>
-        )}
-        <div className="flex flex-col justify-end">
-          <p className="text-sm text-white/50">Playlist</p>
-          <h1 className="mt-2 text-4xl font-semibold text-white">{data?.title ?? "Playlist"}</h1>
-          {data?.subtitle && <p className="mt-2 text-white/60">{data.subtitle}</p>}
-        </div>
-      </section>
-      <section className="space-y-3">
-        {data?.songs.length ? (
-          data.songs.map((song) => <SongCard key={song.videoId} song={song} queue={data.songs} />)
-        ) : (
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-white/60">
-            No tracks found for this playlist.
-          </div>
-        )}
-      </section>
-    </div>
+    <Page>
+      <CoverHeader eyebrow="Playlist" title={data?.title ?? "Playlist"} image={data?.thumbnailUrl}>
+        {data?.subtitle && <p className="text-sm text-white/60">{data.subtitle}</p>}
+      </CoverHeader>
+      {data?.songs.length ? (
+        <section className="-mx-2 space-y-1">
+          {data.songs.map((song) => (
+            <Reveal key={song.videoId} stagger={0}><SongCard song={song} queue={data.songs} /></Reveal>
+          ))}
+        </section>
+      ) : (
+        <EmptyState title="No tracks found">This playlist is empty or not available right now.</EmptyState>
+      )}
+    </Page>
   );
 }

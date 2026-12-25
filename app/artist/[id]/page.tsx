@@ -1,7 +1,4 @@
-import { AlbumCard } from "@/components/cards/album-card";
-import { ArtistCard } from "@/components/cards/artist-card";
-import { SongCard } from "@/components/cards/song-card";
-import { Thumbnail } from "@/components/ui/thumbnail";
+import { CardShelf, CoverHeader, EmptyState, Page, PageSection, SongGrid } from "@/components/layout/page";
 import type { Album, Artist, HomeSection, Song } from "@/lib/models/types";
 import { createInnerTube, parseBrowseResponse } from "@/lib/innertube";
 
@@ -39,56 +36,18 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
   const data = await getArtistData(id);
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-8">
-      <section className="flex gap-6 rounded-[2rem] bg-[var(--color-surface)] p-6">
-        {data?.thumbnailUrl && (
-          <div className="h-32 w-32 shrink-0 overflow-hidden rounded-full">
-            <Thumbnail src={data.thumbnailUrl} alt={data.name} className="h-full w-full object-cover" />
-          </div>
-        )}
-        <div className="flex flex-col justify-end">
-          <p className="text-sm text-white/50">Artist</p>
-          <h1 className="mt-2 text-4xl font-semibold text-white">{data?.name ?? "Artist"}</h1>
-          {data?.description && (
-            <p className="mt-2 line-clamp-3 max-w-2xl text-sm text-white/50">{data.description}</p>
-          )}
-        </div>
-      </section>
-
-      {data?.songs.length ? (
-        <section className="space-y-3">
-          <h2 className="text-xl font-semibold text-white">Top songs</h2>
-          <div className="space-y-3">
-            {data.songs.slice(0, 10).map((song) => (
-              <SongCard key={song.videoId} song={song} queue={data.songs} />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {data?.albums.length ? (
-        <section className="space-y-4">
-          <h2 className="text-xl font-semibold text-white">Albums</h2>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {data.albums.map((album) => <AlbumCard key={album.id} album={album} />)}
-          </div>
-        </section>
-      ) : null}
-
-      {data?.artists.length ? (
-        <section className="space-y-4">
-          <h2 className="text-xl font-semibold text-white">Related artists</h2>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {data.artists.map((artist) => <ArtistCard key={artist.id ?? artist.name} artist={artist} />)}
-          </div>
-        </section>
-      ) : null}
-
-      {!data?.songs.length && !data?.albums.length && !data?.artists.length && (
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-white/60">
-          No content found for this artist.
-        </div>
+    <Page>
+      <CoverHeader eyebrow="Artist" title={data?.name ?? "Artist"} image={data?.thumbnailUrl} round>
+        {data?.description && <p className="line-clamp-3 max-w-2xl text-sm text-white/65">{data.description}</p>}
+      </CoverHeader>
+      {data && data.songs.length > 0 && (
+        <PageSection title="Top songs"><SongGrid songs={data.songs.slice(0, 10)} queue={data.songs} /></PageSection>
       )}
-    </div>
+      {data && data.albums.length > 0 && <PageSection title="Albums"><CardShelf items={data.albums} /></PageSection>}
+      {data && data.artists.length > 0 && <PageSection title="Related artists"><CardShelf items={data.artists} /></PageSection>}
+      {!data?.songs.length && !data?.albums.length && !data?.artists.length && (
+        <EmptyState title="Nothing here yet">No songs or albums were found for this artist.</EmptyState>
+      )}
+    </Page>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { HomeHero } from "@/components/home/home-hero";
+import { useEffect, useMemo, useState } from "react";
+import { HomeHero, HomeHeroPlaceholder, type Suggestion } from "@/components/home/home-hero";
 import { HomeShelves } from "@/components/home/home-shelves";
 import { getUpNext } from "@/lib/player/up-next";
 import { getHistory } from "@/lib/storage";
@@ -9,6 +9,9 @@ import type { HomeSection, Song } from "@/lib/models/types";
 
 const MAX_SEEDS = 3;
 const SHELF_SIZE = 16;
+const HERO_SIZE = 8;
+/** How long the hero waits for personal suggestions before showing general ones. */
+const HERO_WAIT_MS = 6000;
 
 /** Most recent songs, one per artist so the shelves differ from each other. */
 function pickSeeds(history: Song[]): Song[] {
@@ -36,45 +39,81 @@ async function buildRecommendations(history: Song[]): Promise<HomeSection[]> {
   });
 }
 
+/** Takes one song from each section in turn, so the hero mixes all of them. */
+function pickSuggestions(sections: HomeSection[], reason?: string): Suggestion[] {
+  const seen = new Set<string>();
+  const suggestions: Suggestion[] = [];
+  const longest = Math.max(0, ...sections.map((section) => section.items.length));
+  for (let i = 0; i < longest; i++) {
+    for (const section of sections) {
+      const item = section.items[i];
+      if (!item || !("videoId" in item) || seen.has(item.videoId)) continue;
+      seen.add(item.videoId);
+      suggestions.push({ song: item, reason: reason ?? section.title });
+      if (suggestions.length === HERO_SIZE) return suggestions;
+    }
+  }
+  return suggestions;
+}
+
 /** Listening history lives in localStorage, so this can only run in the browser. */
-function useRecentListening() {
-  const [lastPlayed, setLastPlayed] = useState<Song | null>(null);
+function useRecentListening(hasGeneral: boolean) {
   const [sections, setSections] = useState<HomeSection[]>([]);
+  /** Undefined while loading; empty when there is nothing personal to suggest. */
+  const [suggestions, setSuggestions] = useState<Suggestion[]>();
 
   useEffect(() => {
     let cancelled = false;
+    // Whatever the hero shows first stays, so it never changes under the pointer
+    const suggest = (next: Suggestion[]) => {
+      if (!cancelled) setSuggestions((current) => current ?? next);
+    };
+    // Without general suggestions there is nothing to fall back to, so keep waiting
+    const timer = hasGeneral ? setTimeout(() => suggest([]), HERO_WAIT_MS) : undefined;
 
     async function load() {
       const history = getHistory();
-      if (!history.length) return;
-      const recent = { title: "Listen again", items: history.slice(0, SHELF_SIZE) };
-
       await Promise.resolve();
       if (cancelled) return;
-      setLastPlayed(history[0]);
+      if (!history.length) {
+        suggest([]);
+        return;
+      }
+      const recent = { title: "Listen again", items: history.slice(0, SHELF_SIZE) };
       setSections([recent]);
 
       const recommendations = await buildRecommendations(history);
-      if (!cancelled) setSections([...recommendations, recent]);
+      if (cancelled) return;
+      setSections([...recommendations, recent]);
+      suggest(pickSuggestions(recommendations));
     }
 
     void load();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, []);
+  }, [hasGeneral]);
 
-  return { lastPlayed, sections };
+  return { sections, suggestions };
 }
 
-export function HomeFeed({ sections, featured, greeting }: { sections: HomeSection[]; featured: Song | null; greeting: string }) {
-  const recent = useRecentListening();
-  const heroSong = recent.lastPlayed ?? featured;
+export function HomeFeed({ sections, greeting }: { sections: HomeSection[]; greeting: string }) {
+  const general = useMemo(() => pickSuggestions(sections, "Suggested for you"), [sections]);
+  const recent = useRecentListening(general.length > 0);
+  const suggestions = recent.suggestions?.length ? recent.suggestions : general;
   const allSections = [...recent.sections, ...sections];
 
   return (
     <div>
-      {heroSong && <HomeHero song={heroSong} greeting={greeting} />}
+      {!recent.suggestions ? (
+        <HomeHeroPlaceholder greeting={greeting} />
+      ) : suggestions.length > 0 ? (
+        <HomeHero suggestions={suggestions} greeting={greeting} />
+      ) : (
+        // Keeps the shelves clear of the search bar
+        <div className="pt-14 md:pt-24" />
+      )}
       {allSections.length ? (
         <HomeShelves sections={allSections} />
       ) : (

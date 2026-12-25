@@ -3,7 +3,8 @@
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { NavSearchMobile, NavSearchProvider } from "@/components/layout/nav-search";
-import { Compass, Home as HomeIcon, Library, Music2, Settings2 } from "lucide-react";
+import { Compass, Home as HomeIcon, Library, Menu, Settings2 } from "lucide-react";
+import { useMobileMenu } from "@/components/layout/mobile-menu-context";
 
 const mobileLinks = [
   { href: "/", label: "Home", icon: HomeIcon },
@@ -15,18 +16,30 @@ const mobileLinks = [
 export function TopNav() {
   const pathname = usePathname();
   const isHome = pathname === "/";
+  const { isOpen, open } = useMobileMenu();
 
   return (
     <header
       className={`${isHome ? "absolute inset-x-0 top-0" : "sticky top-0"} z-20 px-4 py-3 md:hidden`}
     >
-      <div className={`pointer-events-none absolute inset-0 md:hidden ${isHome ? "bg-gradient-to-b from-black/45 to-transparent" : "bg-[var(--color-background)]/80 backdrop-blur-xl"}`} />
+      <div className={`pointer-events-none absolute inset-0 md:hidden ${isHome ? "bg-gradient-to-b from-black/45 to-transparent" : "bg-[var(--color-background)]/55 backdrop-blur-xl"}`} />
 
       <div className="relative mx-auto flex w-full max-w-2xl items-center justify-between gap-1 md:hidden">
-        <Link href="/" className="inline-flex shrink-0 items-center gap-1.5 text-[17px] font-semibold tracking-tight text-white md:hidden">
-          <Music2 size={16} strokeWidth={2} className="text-[var(--color-accent-soft)]" aria-hidden="true" />
-          <span>Vix<span className="text-[var(--color-accent-soft)]">Music</span></span>
-        </Link>
+        <div className="-ml-2 flex shrink-0 items-center">
+          <button
+            type="button"
+            onClick={open}
+            aria-label="Open menu"
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-white transition-colors hover:bg-white/[0.06]"
+          >
+            <Menu size={20} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+          <Link href="/" className="ml-0.5 text-[17px] font-semibold tracking-tight text-white">
+            Vix<span className="text-[var(--color-accent-soft)]">Music</span>
+          </Link>
+        </div>
 
         <nav aria-label="Main navigation" className="flex shrink-0 items-center gap-0 md:hidden">
           {mobileLinks.map(({ href, label, icon: Icon }) => {

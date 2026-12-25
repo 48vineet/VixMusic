@@ -97,15 +97,15 @@ function NavSearchField() {
     <form
       role="search"
       onSubmit={onSubmit}
-      className="flex h-[52px] items-center gap-3 px-5"
+      className="flex h-[52px] items-center gap-3 rounded-full px-5"
     >
-      <Search size={16} className="shrink-0 text-white/45" aria-hidden="true" />
+      <Search size={16} className="shrink-0 text-white/70" aria-hidden="true" />
       <input
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         placeholder="Search music"
         aria-label="Search songs, albums, artists, and playlists"
-        className="w-full min-w-0 bg-transparent text-sm text-white outline-none placeholder:text-white/35"
+        className="w-full min-w-0 bg-transparent text-sm text-white outline-none placeholder:text-white/60"
       />
       {query && (
         <button type="button" onClick={() => onQueryChange("")} aria-label="Clear search" className="shrink-0 text-white/45 transition-colors hover:text-white">
@@ -121,7 +121,8 @@ export function NavSearchPill() {
   return (
     <NavSearchProvider>
       <LiquidMetalBorder
-        className="absolute inset-x-4 top-4 z-20 mx-auto hidden max-w-xl rounded-full md:block"
+        glass
+        className="absolute inset-x-[calc(var(--page-l)+4px)] top-4 z-20 mx-auto hidden max-w-xl rounded-full md:block"
         innerClassName="rounded-full"
       >
         <NavSearchField />

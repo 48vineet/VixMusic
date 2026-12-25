@@ -22,6 +22,50 @@
   --font-mono: var(--font-inter);
 }
 
+/*
+ * Page gutters. `main` is padded by --page-l and --page-r, and the text line starts --page-in further in.
+ * On desktop the left one is the room for the floating sidebar. Parts that reach the edges use `page-bleed`,
+ * so they run on behind its glass.
+ */
+@property --page-l {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+:root {
+  --page-l: 16px;
+  --page-r: 16px;
+  --page-in: 20px;
+}
+
+@media (width >= 48rem) {
+  :root {
+    --page-l: 92px;
+    --page-r: 24px;
+    --page-in: 24px;
+    transition: --page-l 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  /* The sidebar is kept open */
+  :root[data-sidebar="open"] { --page-l: 244px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { transition: none; }
+}
+
+@utility page-bleed {
+  margin-inline: calc(var(--page-l) * -1) calc(var(--page-r) * -1);
+}
+
+@utility page-gutters {
+  padding-inline: var(--page-l) var(--page-r);
+}
+
+@utility page-line {
+  padding-inline: calc(var(--page-l) + var(--page-in)) calc(var(--page-r) + var(--page-in));
+}
+
 * {
   box-sizing: border-box;
 }

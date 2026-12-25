@@ -25,7 +25,7 @@ export function resetLyricsForTrack(videoId: string) {
 /**
  * Strip YouTube title noise that prevents lyrics database matching.
  */
-function cleanLyricsTitle(title: string): string {
+export function cleanLyricsTitle(title: string): string {
   let clean = title;
 
   // Strip pipe-separated label/channel suffixes: " | T-Series" etc.
@@ -54,7 +54,7 @@ function cleanLyricsTitle(title: string): string {
 const LABEL_CHANNEL_RE =
   /^(?:t[-\s]?series|zee\s*music\s*(?:company)?|tips\s*(?:official|music)?|sony\s*music\s*(?:india)?|saregama\s*music|eros\s*now\s*music|speed\s*records?|desi\s*music\s*factory|white\s*hill\s*music|shemaroo\s*music|gaane\s*sune\s*ansune|yrf\s*music|dharmatic\s*entertainment|universal\s*music\s*india|jio\s*music)$/i;
 
-function cleanArtistForLyrics(artist: string): string {
+export function cleanArtistForLyrics(artist: string): string {
   const parts = artist
     .split(/,\s*/)
     .map((p) => p.trim())
@@ -198,6 +198,18 @@ export function registerYouTubePlayer(player: YTPlayerInstance) {
     }
   } catch {
     // ignore
+  }
+}
+
+/** Where the player is in the song, and whether it is moving (not paused or buffering). */
+export function readPlayerClock() {
+  if (!_ytPlayer || !_ytPlayerReady) return null;
+  try {
+    const time = _ytPlayer.getCurrentTime();
+    if (typeof time !== "number" || !isFinite(time)) return null;
+    return { time, running: _ytPlayer.getPlayerState() === YTPlayerState.PLAYING };
+  } catch {
+    return null;
   }
 }
 

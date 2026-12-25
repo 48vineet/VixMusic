@@ -1,0 +1,145 @@
+.drift-wall {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  /* What is left is where the full columns go; the wall itself also runs on behind the padding */
+  padding-left: var(--dw-inset, 0px);
+  /* clip, not hidden: focusing a tile must not scroll the wall */
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.8s ease 0.05s;
+}
+
+.drift-wall[data-ready] {
+  opacity: 1;
+}
+
+/* Tiles are gone at --dw-fade-from and whole from --dw-fade-to down */
+.drift-wall__view {
+  position: absolute;
+  inset: 0;
+  perspective: var(--dw-perspective);
+  perspective-origin: var(--dw-middle, 50%) 50%;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent var(--dw-fade-from, 0px),
+    rgb(0 0 0 / 0.35) calc(var(--dw-fade-from, 0px) + (var(--dw-fade-to, 0px) - var(--dw-fade-from, 0px)) * 0.4),
+    #000 var(--dw-fade-to, 0px)
+  );
+}
+
+/*
+ * Glass the tiles slide under on their way out. Each layer is stronger and reaches less far down than the one
+ * before and blurs its result again, so the blur builds up without steps. It must stay outside the masked view:
+ * a backdrop filter only sees what is behind it up to the nearest mask.
+ */
+.drift-wall__glass {
+  --lead: 48px;
+  --zone: calc(var(--dw-glass-to, 0px) - var(--dw-fade-from, 0px));
+  position: absolute;
+  inset: calc(var(--dw-fade-from, 0px) - var(--lead)) 0 auto;
+  height: calc(var(--lead) + var(--zone) * var(--reach));
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(1.08);
+  backdrop-filter: blur(var(--blur)) saturate(1.08);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--lead), #000 45%, transparent);
+}
+
+.drift-wall__plane {
+  position: absolute;
+  top: 50%;
+  left: var(--dw-middle, 50%);
+  display: flex;
+  align-items: center;
+  /* Tiles lie in the same 3D plane as their column, which would catch some of their clicks */
+  pointer-events: none;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.drift-wall__col {
+  width: calc(var(--dw-tile-w) + var(--dw-gap));
+  flex: none;
+  transform-style: preserve-3d;
+}
+
+.drift-wall__track {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transform-style: preserve-3d;
+}
+
+.drift-wall__tile {
+  position: relative;
+  display: block;
+  height: calc(var(--dw-tile-h) + var(--dw-gap));
+  flex: none;
+  outline: none;
+  cursor: pointer;
+  pointer-events: auto;
+  transform-style: preserve-3d;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drift-wall__inner {
+  position: absolute;
+  inset: calc(var(--dw-gap) / 2);
+  overflow: hidden;
+  border-radius: var(--dw-radius);
+  pointer-events: none;
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drift-wall__inner img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.drift-wall__inner img[data-loaded] {
+  opacity: 1;
+}
+
+.drift-wall__overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--dw-overlay);
+  opacity: 0.12;
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drift-wall__title {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 3.2em 0.85em 0.7em;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.88), rgb(0 0 0 / 0.6) 45%, transparent);
+  color: #fff;
+  font-size: var(--dw-font);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.drift-wall__tile.is-active .drift-wall__inner,
+.drift-wall__tile:focus-visible .drift-wall__inner {
+  transform: translateZ(var(--dw-lift));
+  box-shadow: 0 24px 60px -18px rgb(0 0 0 / 0.7);
+}
+
+.drift-wall__tile:focus-visible .drift-wall__inner {
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9);
+}
+
+.drift-wall__tile.is-active .drift-wall__overlay,
+.drift-wall__tile:focus-visible .drift-wall__overlay {
+  opacity: 0;
+}

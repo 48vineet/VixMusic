@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Thumbnail } from "@/components/ui/thumbnail";
 import type { Song } from "@/lib/models/types";
+import { EmptyState, Page, PageHeader, SectionTitle } from "@/components/layout/page";
+import { Reveal } from "@/components/ui/reveal";
 
 interface ListeningStats {
   totalPlays: number;
@@ -76,50 +78,42 @@ function computeStats(history: Song[]): ListeningStats {
   };
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-white/40">
-      {children}
-    </h2>
-  );
-}
+const never = () => () => {};
 
 export default function StatsPage() {
-  const [history] = useState<Song[]>(() => getHistory());
+  // History is only in the browser, so the server and the first render go without it
+  const ready = useSyncExternalStore(never, () => true, () => false);
+  const history = useMemo<Song[]>(() => (ready ? getHistory() : []), [ready]);
   const stats = useMemo(() => computeStats(history), [history]);
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-16 px-4 py-8">
-      {/* Header — clean, minimal, typographic */}
-      <header className="flex flex-col gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Your Year in Music</p>
-        <h1 className="text-4xl font-semibold tracking-tight text-white">Listening Stats</h1>
-      </header>
+    <Page>
+      <PageHeader eyebrow="Your Year in Music" title="Listening Stats" />
 
       {/* Summary Metrics — High contrast, borderless */}
-      <div className="grid gap-8 sm:grid-cols-3">
+      <Reveal className="grid gap-8 sm:grid-cols-3">
         <div className="flex flex-col gap-1">
           <p className="text-5xl font-bold tracking-tighter text-white">{stats.totalPlays.toLocaleString()}</p>
-          <p className="text-xs font-semibold uppercase tracking-widest text-white/30">Total plays</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/55">Total plays</p>
         </div>
         <div className="flex flex-col gap-1">
           <p className="text-5xl font-bold tracking-tighter text-white">{stats.totalMinutes.toLocaleString()}</p>
-          <p className="text-xs font-semibold uppercase tracking-widest text-white/30">Minutes listened</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/55">Minutes listened</p>
         </div>
         <div className="flex flex-col gap-1">
           <p className="text-5xl font-bold tracking-tighter text-white">{stats.topArtists.length}</p>
-          <p className="text-xs font-semibold uppercase tracking-widest text-white/30">Artists discovered</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/55">Artists discovered</p>
         </div>
-      </div>
+      </Reveal>
 
       {/* Top Songs */}
       {stats.topSongs.length > 0 && (
-        <section className="space-y-6">
-          <SectionLabel>Top Songs</SectionLabel>
-          <div className="flex flex-col gap-2">
+        <Reveal as="section" className="space-y-6">
+          <SectionTitle>Top Songs</SectionTitle>
+          <div className="-mx-2 flex flex-col gap-1">
             {stats.topSongs.map((song, i) => (
               <div key={song.videoId} className="group flex items-center gap-5 rounded-2xl p-2 transition-colors hover:bg-white/5">
-                <span className="w-8 shrink-0 text-right text-base font-bold tabular-nums text-white/20">
+                <span className="w-8 shrink-0 text-right text-base font-bold tabular-nums text-white/45">
                   {i + 1}
                 </span>
                 <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white/5">
@@ -129,24 +123,24 @@ export default function StatsPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="truncate font-medium text-white">{song.title}</p>
-                  <p className="truncate text-xs text-white/40">
+                  <p className="truncate text-xs text-white/55">
                     {song.artists.map((a) => a.name).join(", ")}
                   </p>
                 </div>
               </div>
             ))}
           </div>
-        </section>
+        </Reveal>
       )}
 
       {/* Top Artists */}
       {stats.topArtists.length > 0 && (
-        <section className="space-y-6">
-          <SectionLabel>Top Artists</SectionLabel>
+        <Reveal as="section" className="space-y-6">
+          <SectionTitle>Top Artists</SectionTitle>
           <div className="grid gap-3 sm:grid-cols-2">
             {stats.topArtists.map((artist, i) => (
-              <div key={artist.name} className="group flex items-center gap-5 rounded-2xl border border-white/[0.03] bg-white/[0.02] p-4 transition-colors hover:bg-white/5">
-                <span className="text-base font-bold tabular-nums text-white/20">
+              <div key={artist.name} className="group flex items-center gap-5 rounded-2xl border border-white/[0.03] bg-white/[0.05] p-4 transition-colors hover:bg-white/5">
+                <span className="text-base font-bold tabular-nums text-white/45">
                   {i + 1}
                 </span>
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/5 text-xs font-bold text-white/40 group-hover:bg-white/10 group-hover:text-white">
@@ -157,20 +151,17 @@ export default function StatsPage() {
                 </div>
                 <div className="text-right">
                   <p className="text-sm font-semibold text-white/90">{artist.plays}</p>
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-white/20">Plays</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-white/45">Plays</p>
                 </div>
               </div>
             ))}
           </div>
-        </section>
+        </Reveal>
       )}
 
-      {stats.totalPlays === 0 && (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-20 text-center">
-          <p className="text-sm font-medium text-white/70">No data yet</p>
-          <p className="text-sm text-white/40">Start listening to build your musical profile.</p>
-        </div>
+      {ready && stats.totalPlays === 0 && (
+        <EmptyState title="No data yet">Start listening to build your musical profile.</EmptyState>
       )}
-    </div>
+    </Page>
   );
 }
